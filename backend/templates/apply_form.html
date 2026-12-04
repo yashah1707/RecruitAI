@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Apply: {{ DESIGNATIONS[o.designation] }} · MIT-ADT University{% endblock %}
+{% block back_href %}/apply{% endblock %}{% block back_label %}all openings{% endblock %}
 {% block home %}/apply{% endblock %}
 {% block area %}Faculty openings{% endblock %}
 {% block nav %}<a href="/apply">All openings</a>{% endblock %}
@@ -14,11 +15,16 @@
   {% if o.title %}<div><dt>Post</dt><dd>{{ o.title }}</dd></div>{% endif %}
   <div><dt>Reference</dt><dd>{{ o.reference }}</dd></div>
   <div><dt>Closing date</dt><dd>{{ o.closing_date|ddmmyyyy or "Open-ended" }}</dd></div>
+  {% if o.specialisation %}<div><dt>Subject or specialisation</dt><dd>{{ o.specialisation }}</dd></div>{% endif %}
+  {% if o.pay_level %}<div><dt>Pay level</dt><dd>{{ o.pay_level }}</dd></div>{% endif %}
+  {% if o.posts %}<div><dt>Number of posts</dt><dd>{{ o.posts }}{% if o.reserved_posts %} <span class="hint">({{ reserved_in_words(o) }})</span>{% endif %}</dd></div>{% endif %}
+  {% if o.description %}<div class="wide"><dt>About the post</dt><dd class="prewrap">{{ o.description }}</dd></div>{% endif %}
+  {% if o.requirements %}<div class="wide"><dt>Further requirements</dt><dd class="prewrap">{{ o.requirements }}</dd></div>{% endif %}
 </dl>
 </section>
 
 {% if not accepting %}
-{% call ui.alert("warning", "This opening is no longer accepting applications.") %}
+{% call ui.alert("warning", "This opening was withdrawn and is not accepting applications." if o.status == "CANCELLED" else "This opening is no longer accepting applications.") %}
   <a href="/apply">See the openings that are.</a>
 {% endcall %}
 {% else %}
@@ -30,7 +36,7 @@
     <input name="full_name" value="{{ f.full_name }}" maxlength="200" autocomplete="name" required>
     {{ err("full_name") }}
   </label>
-  <label>Email address
+  <label>Email address <span class="hint">(every letter about your application goes here)</span>
     <input type="email" name="email" value="{{ f.email }}" maxlength="254" autocomplete="email" required>
     {{ err("email") }}
   </label>
@@ -67,6 +73,10 @@
     {{ err("study_leave_taken") }}
     <span class="hint">This affects how your teaching experience is counted, so it is asked here and not read from your resume.</span>
   </fieldset>
+  {% set d = f.details_raw or {} %}
+  {% include "_apply_details.html" %}
+
+
   <strong class="form-title">Your resume</strong>
   <div class="field">
     <span id="resume-label">Resume (PDF or DOCX, up to 15 MB)</span>
@@ -77,17 +87,96 @@
       <input type="file" name="resume" accept=".pdf,.docx" required>
     </label>
     {{ err("resume") }}
-    {% if f.errors and not f.errors.get("resume") %}<span class="error" role="alert">Please choose your resume again. For your
-      safety, the browser does not keep a chosen file after the form is returned to you.</span>{% endif %}
+    {% if f.errors and not f.errors.get("resume") %}<span class="error" role="alert">Please choose your resume
+      again. For your safety, the browser does not keep a chosen file after the form is returned to you.</span>{% endif %}
     <span class="hint">A scanned or photographed resume cannot be read. Please upload one exported from a word processor.</span>
   </div>
+  <section class="privacy" aria-labelledby="privacy-title">
+    <strong class="form-title" id="privacy-title">How your information is used</strong>
+    <p>{{ INSTITUTION }} collects what you give on this form (your name, email address, phone number, state, category,
+      disability status and study leave) and your resume, to examine your application against the qualifications the
+      UGC or AICTE regulations prescribe for the post and the university's own criteria, and to write to you about it.</p>
+  </section>
+  <label class="choice">
+    <input type="checkbox" name="privacy" value="yes" {{ "checked" if f.privacy }}>
+    I have read how my information will be used, and I agree to it.
+  </label>
+  {{ err("privacy") }}
   <label class="choice">
     <input type="checkbox" name="declaration" value="yes" {{ "checked" if f.declaration }}>
-    I confirm that the information given here and in my resume is true.
+    I confirm that the information given here and in my resume is true, and I understand that it cannot be changed
+    once the application is submitted.
   </label>
   {{ err("declaration") }}
-  <button type="submit" class="accent">Submit application</button>
+  <button type="submit" class="accent">Check my details and submit</button>
 </form>
+
+<dialog class="sheet" id="review" aria-labelledby="review-title">
+  <div class="dialog-head"><h2 id="review-title">Check your details</h2></div>
+  <div class="dialog-main">
+    {% call ui.alert("warning", "Once submitted, your application cannot be changed.") %}Check every detail below. If
+      anything is wrong, go back and correct it now.{% endcall %}
+    <p class="review-contact">Every letter about your application goes to <strong data-review="email"></strong>, and HR may
+      call <strong data-review="phone"></strong>. Check both carefully: a mistake here cannot be put right later.</p>
+    <dl class="review-list"></dl>
+    <div class="inline">
+      <button type="button" class="secondary" data-review-back>Go back and change</button>
+      <button type="button" class="accent" data-review-submit>Submit application</button>
+    </div>
+  </div>
+</dialog>
+<script>
+  (function () {
+    var form = document.querySelector('form[action^="/apply/"]');
+    if (!form) { return; }
+    // Check your details: everything typed, read back before it is sent. Nothing can be changed afterwards.
+    var dialog = document.getElementById("review");
+    if (!dialog || typeof dialog.showModal !== "function") { return; }
+    function words(el) {
+      var label = el.closest("label"), set = el.closest("fieldset");
+      var own = label ? (label.firstChild && label.firstChild.textContent || "").trim() : "";
+      var legend = set && set.querySelector("legend") ? set.querySelector("legend").textContent.trim() : "";
+      return (legend && own && legend !== own ? legend + ": " : (legend && !own ? legend : "")) + own;
+    }
+    form.addEventListener("submit", function (e) {
+      if (form._reviewed) { return; }
+      e.preventDefault();
+      e.stopPropagation();
+      var list = dialog.querySelector(".review-list");
+      list.innerHTML = "";
+      dialog.querySelectorAll("[data-review]").forEach(function (el) {
+        var box = form.querySelector('[name="' + el.dataset.review + '"]');
+        el.textContent = (box && box.value.trim()) || "(not given)";
+      });
+      form.querySelectorAll("input, select, textarea").forEach(function (el) {
+        if (el.closest("[hidden]") || el.type === "hidden" || /_confirm$/.test(el.name)) { return; }
+        var value = "";
+        if (el.type === "radio" || el.type === "checkbox") {
+          if (!el.checked || el.name === "declaration" || el.name === "privacy") { return; }
+          value = el.closest("label").textContent.trim();
+        } else if (el.type === "file") {
+          value = [].map.call(el.files, function (f) { return f.name; }).join(", ");
+        } else if (el.tagName === "SELECT") {
+          value = el.value ? el.options[el.selectedIndex].text : "";
+        } else {
+          value = el.value.trim();
+        }
+        if (!value) { return; }
+        var row = document.createElement("div"), dt = document.createElement("dt"), dd = document.createElement("dd");
+        dt.textContent = el.type === "radio" || el.type === "checkbox" ? (el.closest("fieldset") ? el.closest("fieldset").querySelector("legend").textContent.trim() : "") : words(el);
+        dd.textContent = value;
+        row.appendChild(dt); row.appendChild(dd); list.appendChild(row);
+      });
+      dialog.showModal();
+    }, true);
+    dialog.querySelector("[data-review-back]").addEventListener("click", function () { dialog.close(); });
+    dialog.querySelector("[data-review-submit]").addEventListener("click", function () {
+      dialog.close();
+      form._reviewed = true;
+      if (form.requestSubmit) { form.requestSubmit(); } else { form.submit(); }
+    });
+  })();
+</script>
 {% endif %}
 </div>
 {% endblock %}

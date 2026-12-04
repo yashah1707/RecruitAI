@@ -61,10 +61,22 @@ class School(Base):
     login_required: Mapped[bool] = mapped_column(Boolean, default=True)
     # Open point recorded against the school in Section 7.3 ("Confirm").
     confirmation_note: Mapped[str | None] = mapped_column(String(200))
+    # Set when the university administrator closes the school. A closed school is offered for nothing new;
+    # its openings, applications and grants stay, so its records can still be read.
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     regulator: Mapped[Regulator] = relationship(foreign_keys=[regulator_id])
     overlay_regulator: Mapped[Regulator | None] = relationship(foreign_keys=[overlay_regulator_id])
-    departments: Mapped[list["Department"]] = relationship(back_populates="school")
+    departments: Mapped[list["Department"]] = relationship(back_populates="school", order_by="Department.name")
+
+    @property
+    def is_open(self) -> bool:
+        """Offered for new openings, criteria and grants."""
+        return bool(self.is_hiring_unit) and self.closed_at is None
+
+    @property
+    def open_departments(self) -> list["Department"]:
+        return [d for d in self.departments if d.closed_at is None]
 
 
 class Department(Base):
@@ -74,6 +86,8 @@ class Department(Base):
     department_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     school_id: Mapped[str] = mapped_column(ForeignKey("schools.school_id"))
     name: Mapped[str] = mapped_column(String(200))
+    # Set when the administrator closes the department: offered for no new opening, kept on old ones.
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     school: Mapped[School] = relationship(back_populates="departments")
 
@@ -122,9 +136,25 @@ class JobOpening(Base):
     # advertisement names one other than the closing date. Empty means the
     # closing date is used (backend.engine.facts.counting_date).
     eligibility_date: Mapped[date | None] = mapped_column(Date)
+    # OPEN, CLOSED (by hand; may be reopened) or CANCELLED (withdrawn or made by mistake; final).
     status: Mapped[str] = mapped_column(String(20), default="OPEN")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_reason: Mapped[str | None] = mapped_column(String(300))
+    # Optional details shown to applicants. None of them is needed to create an opening.
+    description: Mapped[str | None] = mapped_column(Text)
+    specialisation: Mapped[str | None] = mapped_column(String(200))
+    pay_level: Mapped[str | None] = mapped_column(String(120))
+    requirements: Mapped[str | None] = mapped_column(Text)
+    posts: Mapped[int | None] = mapped_column(Integer)
+    # Posts reserved by category, e.g. {"SC": 1, "OBC-NCL": 1}; the rest are unreserved. Empty means none stated.
+    reserved_posts: Mapped[dict | None] = mapped_column(JSON)
+    # The interview marking scheme, copied from the university's when this opening's first marks were entered
+    # ([[key, criterion, most marks], ...]). Empty until then. Kept, so one opening is always marked one way.
+    marking_scheme: Mapped[list | None] = mapped_column(JSON)
+    # What this opening's interview panel sees, where it differs from the university's ("entity.field" -> shown).
+    # Empty: the university's setting applies (backend.views).
+    panel_view: Mapped[dict | None] = mapped_column(JSON)
 
     school: Mapped[School] = relationship()
     department: Mapped[Department | None] = relationship()
@@ -192,6 +222,15 @@ class Application(Base):
     resume_path: Mapped[str] = mapped_column(String(500))
     resume_sha256: Mapped[str] = mapped_column(String(64), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Part of the candidate's private link (backend.applicant); changing it cancels every link given out before.
+    link_nonce: Mapped[str | None] = mapped_column(String(32))
+    # When the candidate ticked the privacy notice on the application form (other channels have no form).
+    privacy_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What the candidate stated on the university's own form: education, Ph.D. status, NET/SET, posts held
+    # (backend.form_details). For cross-checking; eligibility is assessed on what is read from the resume.
+    form_details: Mapped[dict | None] = mapped_column(JSON)
+    # When HR asked a candidate who did not apply on the form for those statements and the documents (backend.applicant).
+    details_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     candidate: Mapped[Candidate] = relationship(back_populates="applications", foreign_keys=[candidate_id])
     opening: Mapped["JobOpening | None"] = relationship()
@@ -834,3 +873,133 @@ class HighlightNorm(Base):
     min_impact_factor: Mapped[float | None] = mapped_column(Float)
 
     school: Mapped[School | None] = relationship()
+
+
+# --- interviews (gap review, 2026-11-25) ------------------------------------------
+
+
+class InterviewPanelMember(Base):
+    """An interviewer account on an opening's panel. It sees, and marks, only the short-listed candidates of such openings."""
+
+    __tablename__ = "interview_panel_members"
+    __table_args__ = (UniqueConstraint("opening_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    opening_id: Mapped[int] = mapped_column(ForeignKey("job_openings.opening_id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.user_id"), index=True)
+    added_by: Mapped[str] = mapped_column(String(80))
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    user: Mapped[User] = relationship()
+
+
+class Interview(Base):
+    """One interview appointment for an application.
+
+    SCHEDULED    the appointment in force
+    ABSENT       HR recorded that the candidate did not attend
+    RESCHEDULED  replaced by a later appointment (kept as history)
+    """
+
+    __tablename__ = "interviews"
+
+    interview_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.application_id"), index=True)
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # stored in UTC
+    mode: Mapped[str] = mapped_column(String(20))  # IN_PERSON / ONLINE
+    place: Mapped[str] = mapped_column(String(300))  # the room and building, or the meeting link
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
+    status: Mapped[str] = mapped_column(String(20), default="SCHEDULED")
+    # The candidate's answer to the invitation, from their private link: ATTENDING or DECLINED, with a note.
+    candidate_reply: Mapped[str | None] = mapped_column(String(20))
+    reply_note: Mapped[str | None] = mapped_column(String(300))
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    marks: Mapped[list["InterviewMark"]] = relationship(back_populates="interview", order_by="InterviewMark.id")
+
+
+class InterviewMark(Base):
+    """One panel member's marks for one interview, by criterion (backend.interviews.CRITERIA)."""
+
+    __tablename__ = "interview_marks"
+    __table_args__ = (UniqueConstraint("interview_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    interview_id: Mapped[int] = mapped_column(ForeignKey("interviews.interview_id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.user_id"))
+    scores: Mapped[dict] = mapped_column(JSON)
+    total: Mapped[int] = mapped_column(Integer)
+    comments: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    interview: Mapped[Interview] = relationship(back_populates="marks")
+    user: Mapped[User] = relationship()
+
+
+class InterviewResult(Base):
+    """HR's result after the interview: SELECTED, WAITLISTED or NOT_SELECTED. The latest row is the one in force."""
+
+    __tablename__ = "interview_results"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.application_id"), index=True)
+    result: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str | None] = mapped_column(String(300))  # for the record; never sent to the candidate
+    decided_by: Mapped[str] = mapped_column(String(80))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class InterviewCriterion(Base):
+    """One criterion of the university's interview marking scheme (backend.interviews). Kept by HR administrators."""
+
+    __tablename__ = "interview_criteria"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(30), unique=True)  # what the marks are stored under; never reused
+    label: Mapped[str] = mapped_column(String(60))
+    max_marks: Mapped[int] = mapped_column(Integer)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ApplicationDocument(Base):
+    """A document the candidate uploaded with the application (backend.documents), stored encrypted beside the resumes.
+
+    `check_status` is HR's: UNCHECKED until a person has looked; then CHECKED (it matches) or PROBLEM, with a note.
+    """
+
+    __tablename__ = "application_documents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.application_id"), index=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    filename: Mapped[str] = mapped_column(String(255))
+    path: Mapped[str] = mapped_column(String(500))
+    sha256: Mapped[str] = mapped_column(String(64))
+    media_type: Mapped[str] = mapped_column(String(60))
+    size: Mapped[int] = mapped_column(Integer)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    check_status: Mapped[str] = mapped_column(String(20), default="UNCHECKED", server_default="UNCHECKED")
+    check_note: Mapped[str | None] = mapped_column(String(300))
+    checked_by: Mapped[str | None] = mapped_column(String(80))
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Offer(Base):
+    """An offer of appointment to a selected candidate (backend.offers), and the candidate's answer. The latest is in force."""
+
+    __tablename__ = "offers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.application_id"), index=True)
+    joining_date: Mapped[date] = mapped_column(Date)
+    answer_by: Mapped[date] = mapped_column(Date)
+    report_to: Mapped[str] = mapped_column(String(300))
+    pay_level: Mapped[str] = mapped_column(String(120))
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    reply: Mapped[str | None] = mapped_column(String(20))  # ACCEPTED / DECLINED
+    reply_note: Mapped[str | None] = mapped_column(String(300))
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

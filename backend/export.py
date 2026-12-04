@@ -333,6 +333,7 @@ def opening_workbook(session: Session, opening: JobOpening, state_labels: dict[s
         for cell in wb["candidates"][row_number]:
             cell.fill = NEEDS_PERSON_FILL
 
+    _interview_sheet(session, wb, opening)
     note = wb.create_sheet("how_to_read")
     for line in (
         f"{opening.reference}: {_RANKS.get(opening.designation, opening.designation)}, {opening.school.name}",
@@ -361,3 +362,36 @@ def opening_workbook(session: Session, opening: JobOpening, state_labels: dict[s
     buffer = io.BytesIO()
     wb.save(buffer)
     return buffer.getvalue()
+
+
+def _interview_sheet(session: Session, wb: Workbook, opening: JobOpening) -> None:
+    """After short-listing: one row per short-listed candidate, with the interview, the marks, the rank and the result."""
+    from backend import interviews, offers
+
+    ranks = {r['a'].application_id: r for r in interviews.merit_list(session, opening)}
+    ws = wb.create_sheet('interviews')
+    columns = ['reference', 'name', 'interview', 'mode', 'place', 'attendance', 'answer_to_invitation', 'average_marks',
+               'rank', 'result', 'offer']
+    ws.append(columns)
+    for a in session.scalars(select(Application).where(Application.opening_id == opening.opening_id).order_by(Application.application_id)):
+        if not interviews.is_short_listed(session, a):
+            continue
+        personal = session.get(CandidatePersonalDetails, a.candidate_id)
+        i = interviews.current_interview(session, a.application_id)
+        r, result, offer = ranks.get(a.application_id), interviews.current_result(session, a.application_id), offers.current(session, a.application_id)
+        ws.append([_safe(v) for v in [a.reference, a.applicant_name or (personal.full_name if personal else None),
+                   _local(interviews.as_utc(i.scheduled_at)).replace(tzinfo=None) if i else None, interviews.MODES.get(i.mode) if i else None,
+                   i.place if i else None, ({'SCHEDULED': 'arranged', 'ABSENT': 'absent'}.get(i.status) if i else 'not arranged'),
+                   ({'ATTENDING': 'will attend', 'DECLINED': 'cannot attend'}.get(i.candidate_reply) if i else None),
+                   r['average'] if r else None, r['rank'] if r else None,
+                   interviews.RESULTS.get(result.result) if result else None,
+                   ({'ACCEPTED': 'accepted', 'DECLINED': 'declined'}.get(offer.reply, 'made, not answered') if offer else None)]])
+    for cell in ws[1]:
+        cell.font, cell.fill = Font(bold=True), HEADER_FILL
+    ws.freeze_panes = "C2"  # like every other sheet
+    ws.auto_filter.ref = ws.dimensions
+    for i, column in enumerate(columns, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = 22 if column in ('name', 'place') else 14
+        for cell in ws[get_column_letter(i)][1:]:
+            if isinstance(cell.value, datetime):
+                cell.number_format = 'dd-mm-yyyy hh:mm'

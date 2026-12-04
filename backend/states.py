@@ -27,6 +27,10 @@ NOT_ELIGIBLE = "NOT_ELIGIBLE"
 HR_APPROVED = "HR_APPROVED"
 CONTACTED = "CONTACTED"
 INTERVIEW_SCHEDULED = "INTERVIEW_SCHEDULED"
+# HR's result after the interview (backend.interviews).
+SELECTED = "SELECTED"
+WAITLISTED = "WAITLISTED"
+NOT_SELECTED = "NOT_SELECTED"
 
 # Section 9.3, plus three moves the document implies but does not draw:
 #   NEEDS_JOB_MATCH   an emailed application with no matching opening (Section 16.1)
@@ -56,9 +60,15 @@ ALLOWED: dict[str, frozenset[str]] = {
     NOT_ELIGIBLE: frozenset({HR_APPROVED, PENDING_REVIEW, EXTRACTED, RECEIVED, WITHDRAWN}),
     MANUAL_REVIEW: frozenset({HR_APPROVED, PENDING_REVIEW, EXTRACTED, RECEIVED, WITHDRAWN}),
     # Back to EXTRACTED when a decision not yet sent to the candidate is reopened (backend.gate2.reopen_decision).
-    HR_APPROVED: frozenset({CONTACTED, EXTRACTED, WITHDRAWN}),
+    # An interview may be scheduled before the screening letter has gone (HR_APPROVED -> INTERVIEW_SCHEDULED).
+    HR_APPROVED: frozenset({CONTACTED, EXTRACTED, WITHDRAWN, INTERVIEW_SCHEDULED}),
     CONTACTED: frozenset({INTERVIEW_SCHEDULED, WITHDRAWN}),
-    INTERVIEW_SCHEDULED: frozenset(),
+    INTERVIEW_SCHEDULED: frozenset({SELECTED, WAITLISTED, NOT_SELECTED, WITHDRAWN}),
+    # A result may be changed while its letter has not gone (backend.interviews enforces that); a
+    # waitlisted candidate may later be selected or not.
+    SELECTED: frozenset({WAITLISTED, NOT_SELECTED, WITHDRAWN}),
+    WAITLISTED: frozenset({SELECTED, NOT_SELECTED, WITHDRAWN}),
+    NOT_SELECTED: frozenset({SELECTED, WAITLISTED}),
     WITHDRAWN: frozenset(),
 }
 
@@ -73,6 +83,7 @@ _IN_WORDS: dict[str, str] = {
     SHORTLISTED: "assessed and waiting for a decision", RE_CATEGORISED: "assessed and waiting for a decision",
     NOT_ELIGIBLE: "assessed and waiting for a decision", HR_APPROVED: "already decided",
     CONTACTED: "decided, and the candidate has been informed", INTERVIEW_SCHEDULED: "scheduled for interview",
+    SELECTED: "selected after interview", WAITLISTED: "waitlisted after interview", NOT_SELECTED: "not selected after interview",
 }
 
 

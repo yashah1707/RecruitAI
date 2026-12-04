@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}Schools · RecruitAI{% endblock %}
+{% block back_href %}/{% endblock %}{% block back_label %}Home{% endblock %}
+{% macro school_fields(name, faculty, regulator_id, overlay_id) %}
+  <label>Name <input name="name" maxlength="200" required value="{{ name }}"></label>
+  <label>Faculty <input name="faculty" maxlength="120" required value="{{ faculty }}">
+    <span class="hint">For example "Engineering and Sciences".</span></label>
+  <label>Regulator
+    <select name="regulator_id" required>
+      <option value="">Choose…</option>
+      {% for r in regulators %}<option value="{{ r.regulator_id }}"{% if r.regulator_id == regulator_id %} selected{% endif %}>{{ r.regulator_id }}: {{ r.name }}</option>{% endfor %}
+    </select></label>
+  <label>Second regulator <span class="hint">(optional, e.g. AICTE for a technical school under UGC)</span>
+    <select name="overlay_regulator_id">
+      <option value="">None</option>
+      {% for r in regulators %}<option value="{{ r.regulator_id }}"{% if r.regulator_id == overlay_id %} selected{% endif %}>{{ r.regulator_id }}: {{ r.name }}</option>{% endfor %}
+    </select></label>
+{% endmacro %}
+{% block content %}
+{% call ui.page_head("Schools", "The schools that hire, and their departments.") %}
+  <button type="button" data-open="#add-school" hidden>{{ ui.icon("plus") }} Add a school</button>
+{% endcall %}
+{% call ui.about("How schools and departments work") %}
+  <p>Openings, access grants and university criteria are made for a school, or for one of its departments. Only a
+  university administrator changes this page. A school or department is never deleted: closing it hides it from new
+  openings and criteria, and closes its open openings. Its old openings, applications and grants stay and can
+  still be read; it can still be granted, marked closed, so someone can be given access to them. It can be opened again.</p>
+  <p>HR choose an opening's department from this list, so add a department here before an opening needs it.</p>
+{% endcall %}
+
+<div class="toolbar">
+  <label class="search">{{ ui.icon("search") }}<span class="sr">Search the schools</span>
+    <input type="search" id="school-search" placeholder="Search schools or departments" title="Matches the start of any word: school, code, faculty or department"></label>
+  <span class="grow"></span>
+  <span class="hint">{{ schools|length }} schools · click one to see its departments and change it</span>
+</div>
+<p class="hint" id="no-school" hidden>No school matches. Clear the search to see them all.</p>
+
+{% for s in schools %}
+{% set closed = s.closed_at is not none %}
+<details class="panel school" id="school-{{ s.school_id }}"
+  data-search="{{ (s.name ~ ' ' ~ s.school_id ~ ' ' ~ s.faculty ~ ' ' ~ (s.departments|map(attribute='name')|join(' ')))|lower }}">
+  <summary class="card-head">
+    <div>
+      <h2>{{ s.name }}</h2>
+      <p class="hint">{{ s.school_id }} · {{ s.faculty }} · {{ s.regulator_id }}{% if s.overlay_regulator_id %} and {{ s.overlay_regulator_id }}{% endif %}
+        · {{ s.departments|length }} department(s){% if not closed %} · {{ open_counts.get(s.school_id, 0) }} open opening(s){% endif %}</p>
+    </div>
+    {% if closed %}{{ ui.badge("Closed " ~ (s.closed_at|ddmmyyyy).split(" ")[0], "", "Offered for nothing new; its records stay") }}{% endif %}
+  </summary>
+  <div class="actions">
+      <button type="button" class="secondary sm" data-open="#edit-{{ s.school_id }}" hidden>{{ ui.icon("edit") }} Change</button>
+      <form method="post" action="/admin/schools/{{ s.school_id }}/{{ "reopen" if closed else "close" }}">
+        {% if closed %}
+        <button type="submit" class="quiet sm">Open it again</button>
+        {% else %}
+        {% set n = open_counts.get(s.school_id, 0) %}
+        <button type="submit" class="danger sm" {{ ui.confirm(s.name ~ " will be offered for no new opening or criterion." ~ ((" Its " ~ n ~ " open opening(s) will be closed.") if n else "") ~ " Its records stay, and it can be opened again.", "Close this school?", "Close this school") }}>Close the school</button>
+        {% endif %}
+      </form>
+  </div>
+  {% if s.confirmation_note %}<p class="hint">To confirm with HR: {{ s.confirmation_note }}</p>{% endif %}
+
+  <h3>Departments</h3>
+  {% if s.departments %}
+  {# One line a department: its name, then Rename and Close side by side. Rename opens the name for typing in place. #}
+  <ul class="dept-list">
+    {% for d in s.departments %}
+    <li>
+      <span class="name">{{ d.name }}{% if d.closed_at %} {{ ui.badge("Closed", "", "Offered for no new opening") }}{% endif %}</span>
+      <span class="dept-actions">
+        <button type="button" class="quiet sm" data-rename="#rename-{{ d.department_id }}" hidden>{{ ui.icon("edit") }} Rename</button>
+        <form method="post" action="/admin/departments/{{ d.department_id }}/{{ "reopen" if d.closed_at else "close" }}">
+          {% if d.closed_at %}
+          <button type="submit" class="quiet sm">Open again</button>
+          {% else %}
+          <button type="submit" class="danger sm" {{ ui.confirm(d.name ~ " will be offered for no new opening, and its open openings will be closed. Its records stay.", "Close this department?", "Close this department") }}>Close</button>
+          {% endif %}
+        </form>
+      </span>
+      <form method="post" action="/admin/departments/{{ d.department_id }}/rename" class="rename" id="rename-{{ d.department_id }}">
+        <input aria-label="New name for {{ d.name }}" name="name" value="{{ d.name }}" maxlength="200" required>
+        <button type="submit" class="sm">Save</button>
+        <button type="reset" class="ghost sm" data-rename-cancel hidden>Cancel</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="hint">None. Openings in this school are made for the whole school.</p>
+  {% endif %}
+  {% if not closed %}
+  <form method="post" action="/admin/schools/{{ s.school_id }}/departments" class="inline">
+    <input aria-label="New department of {{ s.name }}" name="name" maxlength="200" placeholder="New department's name" required>
+    <button type="submit" class="secondary sm">{{ ui.icon("plus") }} Add department</button>
+  </form>
+  {% endif %}
+</details>
+
+<dialog class="sheet" id="edit-{{ s.school_id }}" aria-labelledby="edit-{{ s.school_id }}-title">
+  <div class="dialog-head"><h2 id="edit-{{ s.school_id }}-title">{{ s.name }}</h2>
+    <form method="dialog"><button type="submit" class="ghost sm" aria-label="Close">{{ ui.icon("x") }}</button></form></div>
+  <div class="dialog-main">
+    <form method="post" action="/admin/schools/{{ s.school_id }}/update" class="stack">
+      {{ school_fields(s.name, s.faculty, s.regulator_id, s.overlay_regulator_id or "") }}
+      <span class="hint">An opening keeps the rule set chosen when it was made; changing the regulator here does not change it.</span>
+      <button type="submit">Save changes</button>
+    </form>
+  </div>
+</dialog>
+{% endfor %}
+
+{% set nv = new_school.get("v", {}) %}
+<dialog class="sheet drawer" id="add-school" aria-labelledby="add-school-title"{% if new_school %} data-open-now{% endif %}>
+  <div class="dialog-head"><h2 id="add-school-title">Add a school</h2>
+    <form method="dialog"><button type="submit" class="ghost sm" aria-label="Close">{{ ui.icon("x") }}</button></form></div>
+  <div class="dialog-main">
+    <form method="post" action="/admin/schools" class="stack">
+      {% if new_school.get("error") %}<p class="error" role="alert">Not added. {{ new_school.error }}</p>{% endif %}
+      {{ school_fields(nv.get("name", ""), nv.get("faculty", ""), nv.get("regulator_id", ""), nv.get("overlay_regulator_id", "")) }}
+      <button type="submit">Add the school</button>
+      <span class="hint">It is given the next code (SCH-…) and can take openings at once.</span>
+    </form>
+  </div>
+</dialog>
+<script>
+  // The school a change was made in comes back open; the search shows only the schools that match.
+  (function () {
+    // A department's name opens for typing only when Rename is pressed (without scripts, every box stays shown).
+    document.querySelectorAll("[data-rename]").forEach(function (button) {
+      var form = document.querySelector(button.dataset.rename);
+      if (!form) { return; }
+      var cancel = form.querySelector("[data-rename-cancel]"), box = form.querySelector("input[name=name]");
+      form.hidden = true; button.hidden = false; if (cancel) { cancel.hidden = false; }
+      button.addEventListener("click", function () { form.hidden = false; button.hidden = true; box.focus(); box.select(); });
+      if (cancel) { cancel.addEventListener("click", function () { form.hidden = true; button.hidden = false; button.focus(); }); }
+    });
+    var here = location.hash && document.querySelector("details" + location.hash);
+    if (here) { here.open = true; here.scrollIntoView(); }
+    var box = document.getElementById("school-search"), none = document.getElementById("no-school");
+    if (!box) { return; }
+    box.addEventListener("input", function () {
+      var terms = box.value.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), shown = 0;
+      document.querySelectorAll("details.school").forEach(function (d) {
+        var words = d.dataset.search.split(/[^a-z0-9]+/);
+        var hit = terms.every(function (t) { return words.some(function (w) { return w.indexOf(t) === 0; }); });
+        d.hidden = !hit;
+        if (hit) { shown += 1; }
+      });
+      none.hidden = shown > 0;
+    });
+  })();
+</script>
+{% endblock %}

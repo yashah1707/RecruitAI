@@ -57,8 +57,23 @@ def _view(session: Session, name: str) -> ViewDefinition:
     return view
 
 
-def interviewer_visibility(session: Session) -> dict[str, bool]:
-    """ "entity.field" -> whether the panel sees it. A part with no row yet gets its default, and the row is written."""
+def interviewer_visibility(session: Session, opening=None) -> dict[str, bool]:
+    """ "entity.field" -> whether the panel sees it. A part with no row yet gets its default, and the row is written.
+
+    With an opening that sets its own (`panel_view`), that opening's choice stands over the university's for each part.
+    """
+    out = _university_visibility(session)
+    if opening is not None and opening.panel_view:
+        out.update({k: bool(v) for k, v in opening.panel_view.items() if k in out})
+    return out
+
+
+def set_opening_visibility(opening, shown: set[str] | None) -> None:
+    """An opening's own setting: exactly the parts named in `shown`; None puts the university's back in force."""
+    opening.panel_view = None if shown is None else {_key(e, f): _key(e, f) in shown for e, f, _, _ in INTERVIEWER_PARTS}
+
+
+def _university_visibility(session: Session) -> dict[str, bool]:
     view = _view(session, INTERVIEWER_VIEW)
     _view(session, HR_VIEW)
     stored = {_key(r.entity_name, r.field_name): r for r in session.scalars(

@@ -204,7 +204,7 @@ def process_message(session: Session, raw: bytes) -> InboxMessage | None:
     kind, rule = classify(sender, subject, body, attachment is not None, automatic)
     about = None
     if rule in ("resume_attached", "application_without_resume", "opening_words", "no_rule_matched"):
-        # Our own letters quote the application's reference and invite a reply with documents. Such a
+        # Our own letters quote the application's reference, and candidates may reply to them. Such a
         # reply is about that application; taking its attachment as a new resume would create a
         # second, false application for the same person.
         quoted = _APPLICATION_REFERENCE_RE.search(f"{subject}\n{body[:4000]}")

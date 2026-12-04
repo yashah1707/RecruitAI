@@ -1,0 +1,36 @@
+{# What the candidate stated on the university's application form (backend.form_details). Needs `stated`. #}
+{% set ed = stated.education or {} %}
+<h2 id="stated">What the candidate stated on the form</h2>
+<section class="panel">
+  <p class="hint">Typed by the candidate. Eligibility is assessed on the resume reading; this is for comparing.</p>
+  <table class="table cards">
+    <thead><tr><th>Level</th><th>Degree and subject</th><th>University or college</th><th>Year</th><th>Result</th></tr></thead>
+    <tbody>
+      {% for level, words in FD.LEVELS.items() %}{% set e = ed.get(level) %}{% if e %}
+      <tr>
+        <td class="head" data-label="Level">{{ words }}{% if level == "phd" %} <span class="hint">({{ FD.PHD_STATUSES.get(stated.phd_status, "") | lower }})</span>{% endif %}</td>
+        <td data-label="Degree and subject">{{ e.degree }}{% if e.subject %}, {{ e.subject }}{% endif %}</td>
+        <td data-label="University or college">{{ e.institution }}</td>
+        <td data-label="Year">{{ e.year or "" }}</td>
+        <td data-label="Result">{% if e.marks_kind == "PERCENT" %}{{ "%g"|format(e.marks) }}%{% elif e.marks_kind == "CGPA" %}CGPA {{ "%g"|format(e.marks) }} / {{ e.scale }}{% endif %}</td>
+      </tr>
+      {% endif %}{% endfor %}
+    </tbody>
+  </table>
+  {% if stated.phd_status == "NONE" %}<p>No Ph.D.</p>{% elif stated.phd_status == "PURSUING" %}<p>Ph.D.: pursuing (registered, thesis not yet submitted).</p>{% endif %}
+  <dl class="facts cols">
+    <div><dt>NET, SET or SLET</dt><dd>{% if stated.net and stated.net.cleared %}{{ FD.EXAMS.get(stated.net.exam, stated.net.exam) }}, {{ stated.net.subject }}, {{ stated.net.year }}{% elif stated.net %}Not cleared{% else %}Not stated{% endif %}</dd></div>
+    <div><dt>Months in the posts listed</dt><dd>{{ FD.experience_months(stated) }}</dd></div>
+  </dl>
+  {% if stated.experience %}
+  <table class="table cards">
+    <thead><tr><th>Institution</th><th>Post</th><th>From</th><th>To</th></tr></thead>
+    <tbody>
+      {% for p in stated.experience %}
+      <tr><td class="head" data-label="Institution">{{ p.institution }}</td><td data-label="Post">{{ p.post }}</td>
+        <td data-label="From">{{ p["from"] or "" }}</td><td data-label="To">{{ "Still held" if p.current else (p.to or "") }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p>No post listed.</p>{% endif %}
+</section>

@@ -38,7 +38,6 @@ from backend.models import (
     CandidateResearchProfile,
     CandidateSkill,
     CandidateSubjectTaught,
-    ExtractedData,
     ReviewEdit,
 )
 from backend.reader_service import POSSIBLE_DUPLICATE
@@ -357,6 +356,9 @@ def _finish(session: Session, application: Application, remaining: list[str], ac
         # Field names only: the values are in review_edits, not in the audit trail.
         states.transition(session, application, states.EXTRACTED, actor, note=note[:500])
     session.flush()
+    from backend.assessor_service import assess_when_ready
+
+    assess_when_ready(session, application)  # the review is over: assessed at once (2026-11-27)
 
 
 def reopen_fields(session: Session, application: Application, fields: list[str], actor: str = ACTOR) -> list[str]:
@@ -377,8 +379,17 @@ def reopen_fields(session: Session, application: Application, fields: list[str],
 # --- possible duplicates -----------------------------------------------------
 
 
+def same_opening(session: Session, candidate_id: int, application: Application) -> Application | None:
+    """That person's application to this same opening, if they have one still in consideration."""
+    if application.opening_id is None:
+        return None
+    return session.scalar(select(Application).where(
+        Application.candidate_id == candidate_id, Application.opening_id == application.opening_id,
+        Application.application_id != application.application_id, Application.status != states.WITHDRAWN))
+
+
 def duplicate_of(session: Session, application: Application) -> dict | None:
-    """What a person needs to see to decide whether two records are one applicant."""
+    """Who else holds the email on this resume, and whether they have applied to this opening already."""
     if application.possible_duplicate_candidate_id is None:
         return None
     other_id = application.possible_duplicate_candidate_id
@@ -387,7 +398,18 @@ def duplicate_of(session: Session, application: Application) -> dict | None:
         select(Application).where(Application.candidate_id == other_id).order_by(Application.application_id)
     ).all()
     return {"name": personal.full_name if personal else None, "email": session.get(Candidate, other_id).email,
-            "applications": theirs}
+            "applications": theirs, "clash": same_opening(session, other_id, application)}
+
+
+def join_same_person(session: Session, application: Application, actor: str = ACTOR) -> bool:
+    """The email on the resume is already on record: the same person (the user's decision, 2026-12-01: every
+    applicant has their own email). Joined at once, unless they have applied to this opening already, which is held
+    for a person to withdraw one copy. Returns whether it was joined."""
+    other_id = application.possible_duplicate_candidate_id
+    if other_id is None or same_opening(session, other_id, application) is not None:
+        return False
+    resolve_duplicate(session, application, same_person=True, actor=actor)
+    return True
 
 
 def resolve_duplicate(session: Session, application: Application, same_person: bool, actor: str = ACTOR) -> None:
@@ -403,12 +425,7 @@ def resolve_duplicate(session: Session, application: Application, same_person: b
     app_id, old_id = application.application_id, application.candidate_id
 
     if same_person:
-        clash = session.scalar(
-            select(Application).where(
-                Application.candidate_id == other_id, Application.opening_id == application.opening_id,
-                Application.opening_id.is_not(None), Application.status != states.WITHDRAWN,
-            )
-        )
+        clash = same_opening(session, other_id, application)
         if clash is not None:
             raise ReviewError({"": f"This person has already applied for this opening ({clash.reference}). "
                                    "Withdraw one of the two applications instead."})
@@ -444,12 +461,12 @@ def resolve_duplicate(session: Session, application: Application, same_person: b
     session.flush()
 
 
-def withdraw(session: Session, application: Application, actor: str = ACTOR) -> None:
+def withdraw(session: Session, application: Application, actor: str = ACTOR, note: str = "withdrawn by HR") -> None:
     """Take an application out of consideration (a second copy, or at the applicant's request), at any stage."""
     if states.WITHDRAWN not in states.ALLOWED[application.status]:
         raise ReviewError({"": f"An application that is {states.in_words(application.status)} cannot be withdrawn here."})
     application.possible_duplicate_candidate_id = None
-    states.transition(session, application, states.WITHDRAWN, actor, note="withdrawn by HR")
+    states.transition(session, application, states.WITHDRAWN, actor, note=note)
     # A letter not yet sent must not go out to someone who has withdrawn.
     from backend.models import EmailDraft
 
@@ -457,6 +474,94 @@ def withdraw(session: Session, application: Application, actor: str = ACTOR) -> 
             EmailDraft.application_id == application.application_id, EmailDraft.status.in_(("DRAFT", "APPROVED")))):
         draft.status = "DISCARDED"
     session.flush()
+    # A copy held because this one was here first: with this one withdrawn, it is joined to the person and assessed.
+    if application.opening_id is not None:
+        for held in session.scalars(select(Application).where(
+                Application.possible_duplicate_candidate_id == application.candidate_id,
+                Application.opening_id == application.opening_id, Application.status == states.PENDING_REVIEW)).all():
+            join_same_person(session, held, actor)
+    session.flush()
+
+
+# --- the answers a resume never gives, recorded by HR after the decision ------------------------------------------
+
+# After HR's decision. The state is for the record only. The category and disability status decide which reserved post
+# a candidate may hold, but they also lower the Master's marks floor (UGC cl. 3.4, 3.5) and the score bands: so here they
+# are only *entered* where none was recorded; correcting one already recorded changes the footing of the decision, and
+# goes through "Reopen this decision" (assessed again). Study leave changes how teaching is counted, so it is entered
+# before the decision. (Checked before committing, 2026-12-04.)
+LATER_ANSWERS = ("category", "differently_abled", "state")
+_ASSESSED_ON = ("category", "differently_abled")
+_ANSWERS_AFTER_DECISION = frozenset({states.HR_APPROVED, states.CONTACTED, states.INTERVIEW_SCHEDULED})
+
+
+def answers_open_after_decision(session: Session, application: Application) -> bool:
+    """Whether HR may still record the category, disability status and state here (decided, no interview result yet)."""
+    from backend import interviews
+
+    return (application.status in _ANSWERS_AFTER_DECISION
+            and interviews.current_result(session, application.application_id) is None)
+
+
+def record_answers(session: Session, application: Application, raw: dict[str, str], actor: str = ACTOR) -> list[str]:
+    """Record the category, disability status and state HR has learnt (from a document, or from the candidate).
+
+    Each change is kept with the value before and after and who made it (Changes made, on the application's page).
+    Returns the fields changed. Once a result is recorded it is too late: a selection was made against these.
+    """
+    if not answers_open_after_decision(session, application):
+        raise ReviewError({"": "These answers can be recorded here only after HR's decision and before the interview result "
+                               f"(this application is {states.in_words(application.status)})."})
+    personal = session.get(CandidatePersonalDetails, application.candidate_id)
+    now = {"category": application.category,
+           "differently_abled": None if application.differently_abled is None else ("yes" if application.differently_abled else "no"),
+           "state": application.applicant_state or (personal.state if personal else None)}
+    wanted = {name: (raw.get(name) or "").strip() for name in LATER_ANSWERS}
+    errors = {}
+    if wanted["category"] and wanted["category"] not in CATEGORIES:
+        errors["category"] = "Choose a category from the list."
+    if wanted["differently_abled"] and wanted["differently_abled"] not in ("yes", "no"):
+        errors["differently_abled"] = "Choose yes or no."
+    if wanted["state"] and wanted["state"] not in STATES:
+        errors["state"] = "Choose a state from the list."
+    for name in _ASSESSED_ON:
+        if wanted[name] and now[name] is not None and wanted[name] != now[name]:
+            errors[name] = (f"The {'category' if name == 'category' else 'disability status'} is already recorded, and the "
+                            "assessment used it. To correct it, use \"Reopen this decision\" first: the application is then "
+                            "assessed again.")
+    if errors:
+        raise ReviewError(errors)
+    changed = []
+    for name in LATER_ANSWERS:
+        new = wanted[name]
+        if not new or new == now[name]:
+            continue  # an empty choice changes nothing: what is on record stays
+        session.add(ReviewEdit(application_id=application.application_id, field=name,
+                               action="ENTERED" if now[name] is None else "CORRECTED",
+                               old_value=now[name], new_value=new, actor=actor))
+        changed.append(name)
+    if not changed:
+        raise ReviewError({"": "Nothing was changed: choose a new value first."})
+    if "category" in changed:
+        application.category = wanted["category"]
+    if "differently_abled" in changed:
+        application.differently_abled = wanted["differently_abled"] == "yes"
+    if "state" in changed:
+        application.applicant_state = wanted["state"]
+    if personal is not None:  # the candidate's own record follows, as at the first check
+        personal.category = application.category
+        personal.differently_abled_flag = application.differently_abled
+        personal.state = application.applicant_state or personal.state
+    session.flush()
+    return changed
+
+
+def answers_left_open(session: Session, application: Application, changed: list[str]) -> bool:
+    """Whether the assessment left its outcome open for want of one of these answers (so it should be assessed again)."""
+    from backend.assessor_service import latest_evaluation
+    from backend.gate2 import fields_that_would_settle
+
+    return bool(set(changed) & set(_ASSESSED_ON) & set(fields_that_would_settle(latest_evaluation(session, application.application_id))))
 
 
 # --- reading a resume again, and the dates of posts ---------------------------
@@ -620,11 +725,17 @@ def save_posts(session: Session, application: Application, form: dict[str, str],
     if application.status in _ASSESSED:
         _set_aside_assessment(session, application, actor)
         states.transition(session, application, states.EXTRACTED, actor, note="gate1: posts corrected; to be assessed again")
+        from backend.assessor_service import assess_when_ready
+
+        assess_when_ready(session, application)
     elif application.status == states.PENDING_REVIEW:
-        # A total was asked for only because no teaching post could be dated. If one now can, it is not needed.
-        dated = session.scalars(select(CandidateExperience.experience_id).where(
-            CandidateExperience.application_id == app_id, CandidateExperience.experience_type == "TEACHING",
-            CandidateExperience.start_stated.is_not(None))).first()
+        # A total was asked for only because no teaching post could be dated. If one now can, it is not needed;
+        # nor if no teaching post is left (that counts as 0).
+        from backend.engine.facts import no_teaching_experience
+
+        starts = list(session.scalars(select(CandidateExperience.start_stated).where(
+            CandidateExperience.application_id == app_id, CandidateExperience.experience_type == "TEACHING")))
+        dated = any(starts) or no_teaching_experience(application, starts)
         reasons = list(application.extracted.review_reasons or [])
         if dated and "teaching_years_raw:missing_required" in reasons:
             reasons.remove("teaching_years_raw:missing_required")

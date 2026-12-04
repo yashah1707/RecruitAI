@@ -12,8 +12,10 @@
     <div>
       <h2>{{ DESIGNATIONS[o.designation] }}</h2>
       {% if o.title %}<p>{{ o.title }}</p>{% endif %}
+      {% if o.specialisation %}<p>{{ o.specialisation }}</p>{% endif %}
       <p class="meta"><span>{{ ui.icon("briefcase") }} {{ o.school.name }}{% if o.department %}, {{ o.department.name }}{% endif %}</span>
-        <span>{{ ui.icon("clock") }} Closes: {{ o.closing_date|ddmmyyyy or "Open-ended" }}</span></p>
+        <span>{{ ui.icon("clock") }} Closes: {{ o.closing_date|ddmmyyyy or "Open-ended" }}</span>
+        {% if o.posts %}<span>{{ o.posts }} post{{ "s" if o.posts > 1 }}</span>{% endif %}</p>
     </div>
     <a class="button accent" href="/apply/{{ o.opening_id }}" aria-label="Apply for {{ DESIGNATIONS[o.designation] }}, {{ o.school.name }}">Apply {{ ui.icon("arrow-right") }}</a>
   </li>

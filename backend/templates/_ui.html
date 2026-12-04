@@ -24,12 +24,14 @@
   "RECEIVED": "To read", "PARSING": "Being read", "PENDING_REVIEW": "Fields to check", "EXTRACTED": "To assess", "ASSESSED": "Being assessed",
   "FAILED": "Unreadable", "NEEDS_JOB_MATCH": "No opening", "WITHDRAWN": "Withdrawn",
   "SHORTLISTED": "Meets the post", "RE_CATEGORISED": "Meets a lower post", "NOT_ELIGIBLE": "Not eligible", "MANUAL_REVIEW": "Needs a decision",
-  "HR_APPROVED": "Decided", "CONTACTED": "Candidate informed", "INTERVIEW_SCHEDULED": "Interview scheduled"} %}
+  "HR_APPROVED": "Decided", "CONTACTED": "Candidate informed", "INTERVIEW_SCHEDULED": "Interview scheduled",
+  "SELECTED": "Selected", "WAITLISTED": "Waitlisted", "NOT_SELECTED": "Not selected"} %}
 {% set STATUS_TONE = {
   "RECEIVED": "purple", "PARSING": "purple", "PENDING_REVIEW": "amber", "EXTRACTED": "purple", "ASSESSED": "purple",
   "FAILED": "red", "NEEDS_JOB_MATCH": "amber", "WITHDRAWN": "",
   "SHORTLISTED": "green", "RE_CATEGORISED": "amber", "NOT_ELIGIBLE": "red", "MANUAL_REVIEW": "amber",
-  "HR_APPROVED": "green", "CONTACTED": "green", "INTERVIEW_SCHEDULED": "green"} %}
+  "HR_APPROVED": "green", "CONTACTED": "green", "INTERVIEW_SCHEDULED": "green",
+  "SELECTED": "green", "WAITLISTED": "amber", "NOT_SELECTED": "red"} %}
 {% macro status_badge(status) %}{{ badge(STATUS_SHORT.get(status, status), STATUS_TONE.get(status, ""), STATE_LABELS.get(status, status)) }}{% endmacro %}
 
 {# The outcome of an assessment or of one requirement in it. #}
@@ -80,6 +82,18 @@
   <span data-files aria-live="polite"></span>
   <input type="file" name="{{ name }}"{% if accept %} accept="{{ accept }}"{% endif %}{% if multiple %} multiple{% endif %}{% if required %} required{% endif %}>
 </label>
+{% endmacro %}
+
+{# --- the rules a new password must meet, ticked off as it is typed. Only where a password is set, never at sign-in. --- #}
+{% macro password_rules(id, min=10) %}
+<ul class="rules" id="{{ id }}">
+  <li data-rule="length">At least {{ min }} characters</li>
+  <li data-rule="upper">A capital letter</li>
+  <li data-rule="lower">A small letter</li>
+  <li data-rule="digit">A number</li>
+  <li data-rule="symbol">A symbol, such as ! @ # $</li>
+  <li data-rule="plain">Not a common password, a run such as abcde, 12345 or aaaa, nor your name, your email, MIT, ADT or RecruitAI</li>
+</ul>
 {% endmacro %}
 
 {# --- a value to copy, with its button --- #}

@@ -1,0 +1,56 @@
+{# The letters, filtered by kind, with ticking and one-click approval. Needs: rows, kind, counts, KINDS, here (this page's
+   address, for the filter links), action (where the form goes), sendable; optional: across (show the opening column),
+   discard (offer "Discard the ticked"). #}
+{% set join = "&" if "?" in here else "?" %}
+<nav class="segments" aria-label="Show letters of one kind">
+  <a class="button sm {{ '' if not kind else 'ghost' }}" href="{{ here }}" {% if not kind %}aria-current="page"{% endif %}>All <span class="n">{{ counts.values()|sum }}</span></a>
+  {% for code, words in KINDS.items() %}{% if counts.get(code) %}
+  <a class="button sm {{ '' if kind == code else 'ghost' }}" href="{{ here }}{{ join }}kind={{ code }}" {% if kind == code %}aria-current="page"{% endif %}>{{ words }} <span class="n">{{ counts[code] }}</span></a>
+  {% endif %}{% endfor %}
+</nav>
+{% if rows %}
+<form method="post" action="{{ action }}">
+  <input type="hidden" name="kind" value="{{ kind }}">
+  <input type="hidden" name="keep" value="{{ keep or "" }}">
+  <p class="hint">Tick the ones you approve. Nothing unticked is sent.{% if kind %} Only {{ KINDS[kind]|lower }}s are listed, so "Tick all" ticks only those.{% endif %}</p>
+  <table class="table cards" id="letters">
+    <thead><tr><th>Tick</th><th>Reference</th>{% if across %}<th>Opening</th>{% endif %}<th>Candidate</th><th>Kind</th><th>To</th><th>Letter</th><th>State</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td data-label="Tick">{% if r.can_send or (discard and r.can_discard) %}<input type="checkbox" name="draft_id" value="{{ r.d.draft_id }}" aria-label="Tick the email for {{ r.a.reference }}">{% endif %}</td>
+        <td class="nowrap head" data-label="Reference"><a class="ref" href="/hr/applications/{{ r.a.application_id }}">{{ r.a.reference }}</a></td>
+        {% if across %}<td data-label="Opening"><a href="/hr/openings/{{ r.o.opening_id }}">{{ r.o.reference }}</a><span class="sub">{{ DESIGNATIONS.get(r.o.designation, "") }}</span></td>{% endif %}
+        <td data-label="Candidate">{{ r.name or "Not known" }}</td>
+        <td data-label="Kind">{{ ui.badge(r.kind, "purple", plain=True) }}</td>
+        <td class="long" data-label="To">{{ r.d.to_address or "" }}</td>
+        <td data-label="Letter"><a href="/hr/letters/{{ r.d.draft_id }}?back={{ here|urlencode }}">{{ r.d.subject }}</a>
+          <span class="sub">{{ "Open to read" if r.d.status not in ("DRAFT", "APPROVED") else "Open to read, change or approve" }}</span></td>
+        <td data-label="State">{{ r.state }}{% if r.problem %}<span class="error">{{ r.problem }}</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="inline">
+    {% if sendable %}
+    <button type="submit" name="do" value="approve">{{ "Approve and send the ticked emails" if mail_configured else "Approve the ticked emails" }}</button>
+    {% endif %}
+    {% if discard %}
+    <button type="submit" name="do" value="discard" class="danger" {{ ui.confirm("The ticked letters are dropped and nothing is sent. What was recorded stays as it is.", "Discard the ticked letters?", "Discard") }}>Discard the ticked</button>
+    {% endif %}
+    {% if sendable %}<span class="hint">{{ sendable }} ready to approve. A letter with no address, or a part still to write, is skipped.</span>{% endif %}
+  </p>
+</form>
+<script>
+  // One box to tick or untick all, added only when scripts run; every letter is still listed and can be read.
+  (function () {
+    var boxes = document.querySelectorAll("input[name=draft_id]");
+    if (boxes.length < 2) { return; }
+    var all = document.createElement("label");
+    all.className = "choice";
+    all.innerHTML = '<input type="checkbox"> Tick all ' + boxes.length;
+    all.firstChild.addEventListener("change", function (e) { boxes.forEach(function (b) { b.checked = e.target.checked; }); });
+    document.querySelector("form table").before(all);
+  })();
+</script>
+{% endif %}

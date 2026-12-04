@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Your application {{ a.reference }} · MIT-ADT University{% endblock %}
+{% block back_href %}/apply{% endblock %}{% block back_label %}all openings{% endblock %}
+{% block home %}/apply{% endblock %}
+{% block area %}Faculty openings{% endblock %}
+{% block nav %}<a href="/apply">All openings</a>{% endblock %}
+{% block content %}
+<div class="apply-page">
+{{ ui.page_head("Your application", a.reference ~ (" · " ~ DESIGNATIONS.get(o.designation, "") ~ ", " ~ o.school.name if o else "")) }}
+<section class="panel">
+  <div class="card-head"><h2>{{ v.headline }}</h2>{{ ui.badge(v.headline, v.tone) }}</div>
+  <p>{{ v.text }}</p>
+  {% if v.interview %}{% set i = v.interview %}
+  <dl class="facts cols">
+    <div><dt>Date and time</dt><dd>{{ i.scheduled_at|ddmmyyyy }}</dd></div>
+    <div><dt>Mode</dt><dd>{{ MODES[i.mode] }}</dd></div>
+    <div class="wide"><dt>{{ "Place" if i.mode == "IN_PERSON" else "Meeting link" }}</dt><dd>{{ i.place }}</dd></div>
+    {% if i.candidate_reply %}<div class="wide"><dt>Your answer</dt><dd>{{ "You will attend" if i.candidate_reply == "ATTENDING" else "You cannot attend" }}{% if i.reply_note %}: {{ i.reply_note }}{% endif %}</dd></div>{% endif %}
+  </dl>
+  {% endif %}
+  <dl class="facts cols">
+    <div><dt>Applied as</dt><dd>{{ name or "Not given" }}</dd></div>
+    <div><dt>Received</dt><dd>{{ (a.created_at|ddmmyyyy).split(" ")[0] }}</dd></div>
+    {% if o %}<div><dt>Opening</dt><dd>{{ o.reference }}{% if o.title %}, {{ o.title }}{% endif %}</dd></div>{% endif %}
+  </dl>
+</section>
+
+{% if details_wanted %}
+{% set f = {"errors": refused.get("errors", {}) if refused.get("form") == "details" else {}, "details_raw": refused.get("raw", {}) if refused.get("form") == "details" else {}} %}
+<section class="panel" id="details">
+  <h2>Please give your details</h2>
+  <p>Human Resources asks you to complete your application: your education, Ph.D., NET/SET and the posts you have held.
+    You can do this once.</p>
+  {% if f.errors %}<p class="error" role="alert">Nothing was saved. Please correct the highlighted fields.</p>
+  {% elif from_resume %}{% call ui.alert("info", "We have filled in what we read from your resume") %}
+    Please check it, correct anything that is wrong, and fill in what is missing. What you send is your own statement.
+  {% endcall %}{% endif %}
+  <form method="post" action="/my/{{ code }}/details" class="stack" novalidate>
+    <input type="hidden" name="category" value="{{ a.category or '' }}">
+    <input type="hidden" name="differently_abled" value="{{ 'yes' if a.differently_abled else 'no' }}">
+    {% set d = f.details_raw if f.errors else from_resume %}
+    {% include "_apply_details.html" %}
+    <button type="submit" class="accent" {{ ui.confirm("Your details are added to your application, and cannot be changed afterwards.", "Send them?", "Send", tone="plain") }}>Send my details</button>
+  </form>
+</section>
+{% endif %}
+
+{% if v.offer %}{% set ofr = v.offer %}
+<section class="panel" id="offer">
+  <h2>The offer of appointment</h2>
+  <dl class="facts cols">
+    <div><dt>Pay</dt><dd>{{ ofr.pay_level }}</dd></div>
+    <div><dt>Date of joining</dt><dd>{{ ofr.joining_date.strftime("%d-%m-%Y") }}</dd></div>
+    <div class="wide"><dt>Reporting to</dt><dd>{{ ofr.report_to }}</dd></div>
+    {% if ofr.notes %}<div class="wide"><dt>Also</dt><dd class="prewrap">{{ ofr.notes }}</dd></div>{% endif %}
+    <div><dt>Answer by</dt><dd>{{ ofr.answer_by.strftime("%d-%m-%Y") }}</dd></div>
+    {% if ofr.reply %}<div><dt>Your answer</dt><dd>{{ "Accepted" if ofr.reply == "ACCEPTED" else "Declined" }}{% if ofr.reply_note %}: {{ ofr.reply_note }}{% endif %}</dd></div>{% endif %}
+  </dl>
+  {% if v.can_answer_offer %}
+  <form method="post" action="/my/{{ code }}/offer" class="stack">
+    {% if refused.get("form") == "offer" %}<p class="error" role="alert">Not sent. {{ refused.error }}</p>{% endif %}
+    <label class="choice"><input type="radio" name="answer" value="accept" required {{ "checked" if refused.get("answer") == "accept" }}> I accept the offer</label>
+    <label class="choice"><input type="radio" name="answer" value="decline" {{ "checked" if refused.get("answer") == "decline" }}> I decline the offer</label>
+    <label>Note <span class="hint">(optional)</span><textarea name="note" rows="2" maxlength="300">{{ refused.get("note", "") }}</textarea></label>
+    <button type="submit" class="accent" {{ ui.confirm("Your answer is final and is sent to Human Resources.", "Send your answer?", "Send my answer", tone="plain") }}>Send my answer</button>
+  </form>
+  {% elif not ofr.reply %}<p class="hint">The date to answer by has passed. Please write to Human Resources, quoting your reference.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if v.can_reply %}
+<section class="panel" id="reply">
+  <h2>{{ "Change your answer" if v.interview.candidate_reply else "Will you attend?" }}</h2>
+  <form method="post" action="/my/{{ code }}/reply" class="stack">
+    {% if refused.get("error") %}<p class="error" role="alert">Not sent. {{ refused.error }}</p>{% endif %}
+    <label class="choice"><input type="radio" name="answer" value="attend" required {{ "checked" if refused.get("answer") == "attend" }}> I will attend</label>
+    <label class="choice"><input type="radio" name="answer" value="cannot" {{ "checked" if refused.get("answer") == "cannot" }}> I cannot attend at this time</label>
+    <label>Note <span class="hint">(if you cannot attend: why, and the days you could come)</span>
+      <textarea name="note" rows="3" maxlength="300">{{ refused.get("note", "") }}</textarea></label>
+    <button type="submit" class="accent">Send my answer</button>
+  </form>
+</section>
+{% endif %}
+
+{% if v.can_withdraw %}
+<section class="panel">
+  <h2>Withdraw your application</h2>
+  <p>If you no longer wish to be considered, you can withdraw. This cannot be undone: to be considered again you would
+    have to apply again.</p>
+  <form method="post" action="/my/{{ code }}/withdraw">
+    <button type="submit" class="danger" {{ ui.confirm("Your application " ~ a.reference ~ " will no longer be considered. This cannot be undone.", "Withdraw your application?", "Withdraw") }}>Withdraw my application</button>
+  </form>
+</section>
+{% endif %}
+
+<p class="hint">This page is reached by your private link. Keep the link to yourself: anyone who has it can see this page.
+  Questions about your information: {{ privacy.privacy_contact }}.</p>
+</div>
+{% endblock %}

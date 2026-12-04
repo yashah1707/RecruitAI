@@ -1,13 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Openings · RecruitAI{% endblock %}
+{% block back_href %}/{% endblock %}{% block back_label %}Home{% endblock %}
 {% block content %}
 {% call ui.page_head("Openings", "Each opening, and where its applications stand.") %}
-  <a class="button secondary" href="/apply">{{ ui.icon("external") }} View public openings page</a>
+  <a class="button secondary" href="/apply" target="_blank" rel="noopener">{{ ui.icon("external") }} View public openings page</a>
   {% if can_open %}<a class="button" href="/hr/openings/new">{{ ui.icon("plus") }} New opening</a>{% endif %}
 {% endcall %}
 
 <div class="grid-auto">
-<section class="panel">
+<section class="panel" id="queue">
   <div class="card-head"><h2>Reading queue</h2>{% if reading %}{{ ui.badge("Reading now", "purple") }}{% endif %}</div>
   {% if reading %}
   <p class="notice" role="status"><strong>Reading in progress.</strong> {{ due + queue.RUNNING }} application(s) still to go.
@@ -29,8 +30,7 @@
     </label>
     <button type="submit">Process queue</button>
   </form>
-  <p class="hint">Each application read is one request to the language model. Nothing is read until you press this,
-    or run <code>python -m backend.worker</code>.</p>
+  <div class="hint">Each application read is one request to the language model. <details class="hint-more"><summary>More</summary> Nothing is read until you press this, or run <code>python -m backend.worker</code>.</details></div>
   {% endif %}
 </section>
 
@@ -40,25 +40,24 @@
   <div class="card-head"><h2>{{ "Emails waiting for your approval" if yours else "Emails waiting for approval" }}</h2></div>
   <ul class="rows">
     {% for o in openings if letters.get(o.opening_id) %}
-    <li><span><a class="ref" href="/hr/openings/{{ o.opening_id }}/emails">{{ o.reference }}</a>: {{ letters[o.opening_id] }}</span>
-      <a class="button secondary sm" href="/hr/openings/{{ o.opening_id }}/emails">{{ "Read and approve" if o.opening_id in approvable else "Read them" }}</a></li>
+    <li><span><a class="ref" href="/hr/letters?opening={{ o.opening_id }}&with_sent=1">{{ o.reference }}</a>: {{ letters[o.opening_id] }}</span>
+      <a class="button secondary sm" href="/hr/letters?opening={{ o.opening_id }}&with_sent=1">{{ "Read and approve" if o.opening_id in approvable else "Read them" }}</a></li>
     {% endfor %}
   </ul>
-  <p class="hint">Nothing is sent until {{ "you approve it" if yours else "an account that may approve it does" }}. An acknowledgement for a resume that came by email waits here
-    because its address was read from the resume.</p>
+  <div class="hint">Nothing is sent until {{ "you approve it" if yours else "an account that may approve it does" }}. <details class="hint-more"><summary>More</summary> An acknowledgement for a resume that came by email waits here because its address was read from the resume.</details></div>
 </section>
 {% endif %}
 </div>
 
 {% if attention or stuck %}
-<section class="panel warn">
+<section class="panel warn" id="stuck">
   <h2>Needs attention</h2>
   <ul class="rows">
     {% for a in attention %}
     <li><span>
       <a class="ref" href="/hr/applications/{{ a.application_id }}">{{ a.reference }}</a>:
       {% if a.status == "FAILED" %}the resume could not be read. {{ (a.transitions[-1].note if a.transitions else "")|why_unreadable }}.
-      {% else %}the email on this resume already belongs to another candidate; check whether it is the same person.{% endif %}</span>
+      {% else %}this person has already applied to this opening; withdraw one copy.{% endif %}</span>
       <a class="button secondary sm" href="/hr/applications/{{ a.application_id }}">Open</a>
     </li>
     {% endfor %}
@@ -103,7 +102,7 @@
         {% if o.title %}<span class="sub">{{ o.title }}</span>{% endif %}</td>
       <td data-label="School">{{ o.school.name }}{% if o.department %}<span class="sub">{{ o.department.name }}</span>{% endif %}</td>
       <td class="nowrap" data-label="Closes">{{ o.closing_date|ddmmyyyy or "Open-ended" }}</td>
-      <td data-label="Status">{% if accepting[o.opening_id] %}{{ ui.badge("Accepting", "green", "Accepting applications") }}{% else %}{{ ui.badge("Closed", "", "Not accepting applications") }}{% endif %}</td>
+      <td data-label="Status">{% if accepting[o.opening_id] %}{{ ui.badge("Accepting", "green", "Accepting applications") }}{% elif o.status == "CANCELLED" %}{{ ui.badge("Cancelled", "red", o.cancel_reason) }}{% else %}{{ ui.badge("Closed", "", "Not accepting applications") }}{% endif %}</td>
       <td data-label="Applications">{{ ui.pipe([
         ("Total", c.get("total", 0), "total"),
         ("To check", c.get("PENDING_REVIEW", 0), "amber"),
@@ -117,11 +116,11 @@
           <div class="menu-panel">
             <a href="/hr/openings/{{ o.opening_id }}">{{ ui.icon("briefcase") }} Open {{ o.reference }}</a>
             {% if c.get("total", 0) %}
-            <a href="/hr/openings/{{ o.opening_id }}/emails">{{ ui.icon("mail") }} Emails to candidates</a>
+            <a href="/hr/letters?opening={{ o.opening_id }}&with_sent=1">{{ ui.icon("mail") }} Letters</a>
             <a href="/hr/openings/{{ o.opening_id }}/digest">{{ ui.icon("file") }} Digest</a>
             <a href="/hr/openings/{{ o.opening_id }}/export.xlsx">{{ ui.icon("download") }} Download as Excel</a>
             {% endif %}
-            <a href="/apply/{{ o.opening_id }}">{{ ui.icon("external") }} Its application form</a>
+            <a href="/apply/{{ o.opening_id }}" target="_blank" rel="noopener">{{ ui.icon("external") }} Its application form</a>
           </div>
         </details>
       </td>

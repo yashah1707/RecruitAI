@@ -1,0 +1,37 @@
+{# The optional details of an opening, on the new-opening and edit forms. Needs `v` (what was typed) and `errors`. #}
+{% macro err(name) %}{% if errors.get(name) %}<span class="error">{{ errors[name] }}</span>{% endif %}{% endmacro %}
+<fieldset>
+  <legend>About the post <span class="hint">(all optional, shown to applicants)</span></legend>
+  <label>Subject or specialisation <span class="hint">(e.g. "Machine Learning")</span>
+    <input name="specialisation" value="{{ v.get('specialisation', '') }}" maxlength="200">
+  </label>
+  <label>Pay level <span class="hint">(e.g. "Academic Level 10, as per UGC")</span>
+    <input name="pay_level" value="{{ v.get('pay_level', '') }}" maxlength="120">
+  </label>
+  <label>Description
+    <textarea name="description" rows="4" maxlength="5000">{{ v.get('description', '') }}</textarea>
+    <span class="hint">What the post involves. Shown on the application form as written.</span>
+  </label>
+  <label>Further requirements
+    <textarea name="requirements" rows="3" maxlength="5000">{{ v.get('requirements', '') }}</textarea>
+    <span class="hint">For example a subject at Master's level. Shown to applicants, not checked; a criterion to be checked
+      goes on University criteria.</span>
+  </label>
+</fieldset>
+
+<fieldset>
+  <legend>Posts <span class="hint">(optional)</span></legend>
+  <label>Number of posts
+    <input type="number" name="posts" value="{{ v.get('posts', '') }}" min="1" max="999" step="1" inputmode="numeric">
+    {{ err("posts") }}
+  </label>
+  <p class="hint">Reserved posts, if the advertisement reserves any. Leave empty for none. PwD is counted within the other categories.</p>
+  <div class="reserve">
+    {% for code, field in RESERVED_FIELDS.items() %}
+    <label>{{ code }}
+      <input type="number" name="{{ field }}" value="{{ v.get(field, '') }}" min="0" max="999" step="1" inputmode="numeric">
+    </label>
+    {% endfor %}
+  </div>
+  {{ err("reserved") }}
+</fieldset>

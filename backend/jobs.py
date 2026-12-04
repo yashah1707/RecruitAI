@@ -179,7 +179,8 @@ def summarise(ran: list[Job]) -> str:
     """What a run did to the applications, in words for the HR page."""
     if not ran:
         return "Nothing was waiting to be read."
-    read = len([j for j in ran if j.note in ("application is EXTRACTED", "application is PENDING_REVIEW")])
+    # Read: every one that finished and was not unreadable. (It may already be assessed: that follows a clean reading.)
+    read = len([j for j in ran if j.status == DONE and j.note != "application is FAILED"])
     unreadable = len([j for j in ran if j.note == "application is FAILED"])
     waiting = len([j for j in ran if j.status == PENDING])
     stopped = len([j for j in ran if j.status == FAILED])

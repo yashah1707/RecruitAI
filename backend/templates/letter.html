@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}{{ kind }} · {{ a.reference }} · RecruitAI{% endblock %}
+{% block back_href %}/hr/applications/{{ a.application_id }}{% endblock %}{% block back_label %}{{ a.reference }}{% endblock %}
+{% block trail %}<a href="/hr/letters">Letters</a> › <a href="/hr/applications/{{ a.application_id }}">{{ a.reference }}</a> › {{ kind }}{% endblock %}
+{% block content %}
+{% call ui.page_head(kind ~ " to " ~ (name or "the candidate"), a.reference ~ " · " ~ o.reference ~ ", " ~ DESIGNATIONS.get(o.designation, "")) %}
+  {% if back %}<a class="button secondary" href="{{ back }}">Back</a>{% endif %}
+{% endcall %}
+<section class="panel" id="email">
+  <div class="card-head"><h2>{{ d.subject }}</h2>
+    {% if d.status == "SENT" %}{{ ui.badge("Sent " ~ (d.sent_at|ddmmyyyy).split(" ")[0] ~ (" (test copy)" if d.redirected else ""), "green") }}
+    {% elif d.status == "APPROVED" %}{{ ui.badge("Approved, not yet sent", "amber") }}
+    {% elif d.status == "DISCARDED" %}{{ ui.badge("Discarded", "") }}
+    {% else %}{{ ui.badge("Draft", "purple") }}{% endif %}</div>
+  <p class="hint">Written by {{ {"template": "the system", "person": "HR", "model": "the language model, from the system's draft"}.get(d.drafted_by, d.drafted_by) }}{% if d.status == "DRAFT" %}. Nothing is sent until {{ "you approve it" if can_approve else "an account that may approve it does" }}{% endif %}.</p>
+  {% if d.status in ("DRAFT", "APPROVED") %}
+  {% if problem %}<p class="error">{{ problem }}</p>{% endif %}
+  {% if d.error %}<p class="error">The last attempt to send it failed ({{ d.error }}). It is still approved; try again.</p>{% endif %}
+  {% if mail_configured and redirect_to %}
+  {% call ui.alert("warning", "Test mode.", "status") %}Approve and send delivers it to <strong>{{ redirect_to }}</strong>, not to the
+    candidate; the app then treats it as sent.{% endcall %}
+  {% elif not mail_configured %}
+  {% call ui.alert("warning", "No mail server is configured.") %}An approved letter waits; nothing can be sent.{% endcall %}
+  {% else %}
+  {% call ui.alert("info", "Live.") %}Approve and send delivers this email to the address in the To box.{% endcall %}
+  {% endif %}
+  {% endif %}
+  {% if d.status in ("DRAFT", "APPROVED") and can_edit %}
+  <form method="post" action="/hr/letters/{{ d.draft_id }}" class="mail compose">
+    <input type="hidden" name="back" value="{{ back }}">
+    <label class="mail-row"><span>To</span> <input type="email" name="to_address" value="{{ d.to_address or "" }}" maxlength="254">
+      {% if not d.to_address %}<span class="error">No email address on record. Type the candidate's address and save before approving.</span>{% endif %}</label>
+    <label class="mail-row"><span>Subject</span> <input type="text" name="subject" value="{{ d.subject }}" maxlength="250"></label>
+    <label class="mail-body"><span class="sr">Message</span> <textarea name="body" rows="16">{{ d.body }}</textarea></label>
+    {# Enter in a box above still means "Save changes", never "send": Save is the first button. #}
+    <div class="mail-actions">
+      <button type="submit" name="do" value="save" class="quiet">Save changes</button>
+      {% if can_approve %}<button type="submit" name="do" value="approve">{{ "Approve and send" if mail_configured else "Approve" }}</button>{% endif %}
+      <button type="submit" name="do" value="reword" class="ghost">Reword with the language model</button>
+      <span class="grow"></span>
+      <button type="submit" name="do" value="discard" class="danger" {{ ui.confirm("This letter is dropped and nothing is sent. What was recorded stays as it is.", "Discard this letter?", "Discard") }}>Discard</button>
+    </div>
+    <div class="hint">Changing an approved letter makes it a draft again.{% if not can_approve %} Your account may change this letter but not approve it.{% endif %} <details class="hint-more"><summary>More</summary> Rewording sends the letter, without the candidate's name, to the language model once; its wording is kept only if no post, clause, reference or figure changed.</details></div>
+  </form>
+  {% else %}
+  <div class="mail">
+    <dl class="mail-head"><dt>To</dt><dd>{{ d.to_address or "No address" }}</dd><dt>Subject</dt><dd><strong>{{ d.subject }}</strong></dd></dl>
+    <pre class="letter">{{ d.body }}</pre>
+  </div>
+  {% if d.status == "SENT" %}<p class="hint">Sent {{ d.sent_at|ddmmyyyy }}{% if d.redirected %} as a test copy to your address (the candidate received nothing){% endif %}{% if d.approved_by %}, approved by {{ people.get(d.approved_by, d.approved_by) }}{% endif %}.</p>
+  {% elif d.status in ("DRAFT", "APPROVED") %}<p class="hint">Your account may read this letter but not change or approve it.</p>{% endif %}
+  {% endif %}
+</section>
+<p class="inline">
+  {% if back %}<a class="button ghost sm" href="{{ back }}">Back to where you were</a>{% endif %}
+  <a class="button ghost sm" href="/hr/letters">All letters waiting</a>
+  <a class="button ghost sm" href="/hr/applications/{{ a.application_id }}">The application</a>
+  {% if d.kind in ("INVITATION", "RESULT", "OFFER") %}<a class="button ghost sm" href="/hr/openings/{{ o.opening_id }}/interviews#app-{{ a.application_id }}">Interviews</a>{% endif %}
+</p>
+{% endblock %}

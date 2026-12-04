@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Settings · {{ o.reference }} · RecruitAI{% endblock %}
+{% block back_href %}/hr/openings/{{ o.opening_id }}{% endblock %}{% block back_label %}{{ o.reference }}{% endblock %}
+{% block trail %}<a href="/hr/openings">Openings</a> › <a href="/hr/openings/{{ o.opening_id }}">{{ o.reference }}</a> › Settings{% endblock %}
+{% block content %}
+{% with tab = "settings" %}{% include "_opening_head.html" %}{% endwith %}
+
+{% if not can_edit %}{% call ui.alert("info") %}Your account may view this opening but not change it.{% endcall %}{% endif %}
+
+<section class="panel" id="details">
+  <div class="card-head"><h2>Details</h2>
+    {% if can_edit %}<a class="button secondary sm" href="/hr/openings/{{ o.opening_id }}/edit">{{ ui.icon("edit") }} Edit the details</a>{% endif %}</div>
+  <dl class="facts cols">
+    {% call ui.fact("School") %}{{ o.school.name }}{% if o.school.closed_at %} <span class="hint">(school closed)</span>{% endif %}{% endcall %}
+    {% if o.department %}{% call ui.fact("Department") %}{{ o.department.name }}{% if o.department.closed_at %} <span class="hint">(department closed)</span>{% endif %}{% endcall %}{% endif %}
+    {% if o.title %}{% call ui.fact("Title") %}{{ o.title }}{% endcall %}{% endif %}
+    {% if o.specialisation %}{% call ui.fact("Subject or specialisation") %}{{ o.specialisation }}{% endcall %}{% endif %}
+    {% if o.posts %}{% call ui.fact("Number of posts") %}{{ o.posts }}{% if o.reserved_posts %} <span class="hint">({{ reserved_in_words(o) }})</span>{% endif %}{% endcall %}{% endif %}
+    {% if o.pay_level %}{% call ui.fact("Pay level") %}{{ o.pay_level }}{% endcall %}{% endif %}
+    {% call ui.fact("Rules that apply") %}{{ DISCIPLINE_GROUPS[o.discipline_group] }}{% endcall %}
+    {% if o.drive %}{% call ui.fact("Advertisement") %}{{ o.drive.advertisement_ref }}, published {{ o.drive.advertisement_date|ddmmyyyy }}{% endcall %}{% endif %}
+    {% call ui.fact("Closing date") %}{{ o.closing_date|ddmmyyyy or "Open-ended" }}{% endcall %}
+    {% call ui.fact("Eligibility counted as on", wide=True) %}{{ counted_on[0]|ddmmyyyy }} <span class="hint">{{ counted_on[1] }}</span>{% endcall %}
+    {% if o.description %}{% call ui.fact("About the post", wide=True) %}<span class="prewrap">{{ o.description }}</span>{% endcall %}{% endif %}
+    {% if o.requirements %}{% call ui.fact("Further requirements", wide=True) %}<span class="prewrap">{{ o.requirements }}</span>{% endcall %}{% endif %}
+  </dl>
+</section>
+
+<section class="panel" id="link">
+  <div class="card-head"><h2>Link for applicants</h2></div>
+  {{ ui.copy_field("apply-link", request.base_url ~ "apply/" ~ o.opening_id, "Link for applicants") }}
+  <p class="hint">Works only on this computer until the application is hosted. Applicants can also email a resume quoting {{ o.reference }}.</p>
+</section>
+
+{% if can_edit %}
+<section class="panel" id="upload">
+  <div class="card-head"><h2>Add resumes you already hold</h2></div>
+  <form method="post" action="/hr/openings/{{ o.opening_id }}/upload" enctype="multipart/form-data" class="upload">
+    {{ ui.dropzone("resumes", "Drop PDF or DOCX files here, or click to choose", "PDF or DOCX files. Several at once is fine.", accept=".pdf,.docx", multiple=True, required=True) }}
+    <div class="inline">
+      <button type="submit">{{ ui.icon("upload") }} Upload</button>
+      <span class="hint">They appear under Applications. Category, state and study leave can be added on each application.</span>
+    </div>
+  </form>
+</section>
+{% endif %}
+
+{% if other_openings %}
+<section class="panel" id="move">
+  <div class="card-head"><h2>Move the applications to another opening</h2></div>
+  <form method="post" action="/hr/openings/{{ o.opening_id }}/move-all" class="inline"
+        {{ ui.confirm("Every application here that HR has not yet decided moves to the opening you chose. Nothing is read again. An assessment already made is set aside and done again under that opening's rules.", "Move all of these applications?", "Move all") }}>
+    <label>Move all to
+      <select name="target_id">
+        {% for x in other_openings %}<option value="{{ x.opening_id }}">{{ x.reference }}: {{ DESIGNATIONS[x.designation] }}, {{ x.school.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit" class="danger">Move all</button>
+  </form>
+  <p class="hint">For applications filed under the wrong post. Those HR has already decided stay here.</p>
+</section>
+{% endif %}
+
+{% if can_edit and o.status != "CANCELLED" %}
+<section class="panel" id="status">
+  <div class="card-head"><h2>Close or cancel</h2></div>
+  {% if o.status == "CLOSED" and reopen_problem %}{% call ui.alert("info", "This opening cannot be reopened now") %}{{ reopen_problem }}{% endcall %}{% endif %}
+  <form method="post" action="/hr/openings/{{ o.opening_id }}/{{ "close" if o.status == "OPEN" else "reopen" }}" class="actions">
+    {% if o.status == "OPEN" %}
+    <button type="submit" class="danger" {{ ui.confirm("Applicants will no longer be able to apply for " ~ o.reference ~ ". Applications already received are kept, and you can reopen it later.", "Close this opening?", "Close this opening") }}>Close this opening</button>
+    {% elif o.status == "CLOSED" and not reopen_problem %}
+    <button type="submit" class="secondary">Reopen this opening</button>
+    {% endif %}
+    <button type="button" class="danger" data-open="#cancel-opening" hidden>Cancel this opening</button>
+  </form>
+  <p class="hint">Closing can be undone. Cancelling (a post withdrawn, or an opening made by mistake) cannot.</p>
+</section>
+<dialog class="sheet" id="cancel-opening" aria-labelledby="cancel-opening-title">
+  <div class="dialog-head"><h2 id="cancel-opening-title">Cancel {{ o.reference }}?</h2>
+    <form method="dialog"><button type="submit" class="ghost sm" aria-label="Close">{{ ui.icon("x") }}</button></form></div>
+  <div class="dialog-main">
+    <form method="post" action="/hr/openings/{{ o.opening_id }}/cancel" class="stack">
+      <p>Cancel an opening when the post is withdrawn or the opening was made by mistake. Unlike closing, it cannot be
+        undone. The {{ received }} application(s) received are kept; telling those applicants is for you to do.</p>
+      <label>Why is it cancelled?
+        <textarea name="cancel_reason" maxlength="300" rows="3" required></textarea></label>
+      <button type="submit" class="danger">Cancel this opening</button>
+    </form>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}

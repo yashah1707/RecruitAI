@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ a.reference }} · Interview panel · RecruitAI{% endblock %}
+{% block back_href %}/interview{% endblock %}{% block back_label %}the short-listed candidates{% endblock %}
 {% block home %}/interview{% endblock %}
 {% block trail %}<a href="/interview">Short-listed candidates</a> › {{ a.reference }}{% endblock %}
 {% macro span(b, unit="") %}{% if b.high is none %}at least {{ "%g"|format(b.low) }}{% elif b.low == b.high %}{{ "%g"|format(b.low) }}{% else %}between {{ "%g"|format(b.low) }} and {{ "%g"|format(b.high) }}{% endif %}{{ unit }}{% endmacro %}
@@ -9,7 +10,7 @@
   <div>
     <p class="eyebrow">{{ a.reference }} · {{ a.school.name }}{% if o %} ({{ o.reference }}){% endif %}</p>
     <h1>{{ a.reference }}: {{ name or "Name not known" }}</h1>
-    <p class="meta">{{ ui.badge("Short-listed for interview", "green") }} <span>{{ DESIGNATIONS.get(post, "") }}</span></p>
+    <p class="meta">{% if a.status in STATE_LABELS and a.status in ("SELECTED", "WAITLISTED", "NOT_SELECTED") %}{{ ui.status_badge(a.status) }}{% else %}{{ ui.badge("Short-listed for interview", "green") }}{% endif %} <span>{{ DESIGNATIONS.get(post, "") }}</span></p>
   </div>
   {% if show["application.resume"] %}
   <div class="actions"><a class="button secondary" href="/interview/applications/{{ a.application_id }}/resume" target="_blank" rel="noopener">{{ ui.icon("file") }} Open the resume in a new tab</a></div>
@@ -34,8 +35,45 @@
   {% if scores is defined and scores.research_score %}<div><dt>Research Score claimed (Table 2)</dt><dd>{{ span(scores.research_score) }}</dd></div>{% endif %}
   {% if scores is defined and scores.shortlist_score %}<div class="wide"><dt>Short-listing score (Table 3A)</dt><dd>{{ span(scores.shortlist_score) }} out of 100. An aid for calling candidates to interview; selection is on the interview alone.</dd></div>{% endif %}
 </dl>
-<p class="hint">Read from the candidate's resume and checked by HR. Short-listing is for interview only; it is not a ranking.
-  Some parts of the record are not shown to the interview panel, by the university's decision.</p>
+<p class="hint">From the resume, checked by HR. Not a ranking. Some parts are kept from the panel by the university's decision.</p>
+</section>
+
+
+<section class="panel" id="marks">
+  <div class="card-head"><h2>Interview</h2>
+    {% if interview and interview.status == "ABSENT" %}{{ ui.badge("Absent", "red") }}{% endif %}</div>
+  {% if interview %}
+  <dl class="facts cols">
+    <div><dt>When</dt><dd>{{ interview.scheduled_at|ddmmyyyy }}</dd></div>
+    <div><dt>Mode</dt><dd>{{ MODES[interview.mode] }}</dd></div>
+    <div class="wide"><dt>{{ "Place" if interview.mode == "IN_PERSON" else "Meeting link" }}</dt><dd>{{ interview.place }}</dd></div>
+  </dl>
+  {% else %}
+  <p class="hint">HR has not arranged the interview yet.</p>
+  {% endif %}
+
+  {% if panel_member %}
+  <h3>Your marks</h3>
+  {% if marks_problem %}
+  <p class="hint">{{ marks_problem }}</p>
+  {% if mine %}<p>You gave {{ mine.total }} / {{ MAX_TOTAL }}.</p>{% endif %}
+  {% else %}
+  {% set v = marks_values %}
+  <form method="post" action="/interview/applications/{{ a.application_id }}/marks" class="stack">
+    {% if marks_error %}<p class="error" role="alert">Not saved. {{ marks_error }}</p>{% endif %}
+    <div class="reserve">
+      {% for key, words, most in CRITERIA %}
+      <label>{{ words }} <span class="hint">(0 to {{ most }})</span>
+        <input type="number" name="{{ key }}" min="0" max="{{ most }}" step="1" required inputmode="numeric" value="{{ v.get(key, '') }}"></label>
+      {% endfor %}
+    </div>
+    <label>Comments <span class="hint">(optional; seen by HR, never sent to the candidate)</span>
+      <textarea name="comments" rows="3" maxlength="2000">{{ v.get("comments", "") }}</textarea></label>
+    <button type="submit">{{ "Save changes to your marks" if mine else "Save your marks" }}</button>
+    <span class="hint">Out of {{ MAX_TOTAL }}. Only your own marks are shown; you can change them until HR records the result.</span>
+  </form>
+  {% endif %}
+  {% endif %}
 </section>
 
 {% if highlights is defined and highlights %}

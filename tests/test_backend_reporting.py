@@ -107,7 +107,8 @@ def test_an_approved_not_eligible_finding_tells_the_candidate_why_with_the_claus
     assert draft.subject == f"Application {a.reference}: outcome of screening, Assistant Professor"
     assert "the minimum qualifications are not met on the following" in draft.body
     assert "- NET / SET / SLET: no NET" in draft.body and "cl. 3.3" in draft.body
-    assert "within seven days" in draft.body and emails.PLACEHOLDER not in draft.body
+    assert emails.PLACEHOLDER not in draft.body
+    assert "supporting document" not in draft.body and "seven days" not in draft.body  # no documents are taken (2026-11-27)
 
 
 def test_a_candidate_short_listed_for_a_lower_post_is_told_both_things(session, tmp_path):
@@ -179,20 +180,20 @@ def test_a_refused_send_keeps_the_email_approved_and_records_only_the_kind_of_fa
     assert draft.status == "SENT" and draft.error is None
 
 
-def test_in_development_every_email_goes_to_the_redirect_address_and_the_candidate_is_not_marked_contacted(session, tmp_path, monkeypatch):
+def test_in_test_mode_every_email_goes_only_to_the_test_address_and_the_app_carries_on_as_if_sent(session, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "EMAIL_REDIRECT_TO", "developer@example.org")
     a, draft = _decided(session, tmp_path)
     emails.approve(session, draft)
     outbox = Outbox()
     emails.send(session, draft, outbox)
-    to, subject, _ = outbox.sent[0]
-    assert to == "developer@example.org" and subject.startswith("[would go to the candidate] ")
-    # A test copy is not a send: the email stays approved and the candidate is not marked as informed.
-    assert (draft.status, draft.redirected) == ("APPROVED", True) and draft.sent_at is not None and a.status == states.HR_APPROVED
+    assert [(to, subject.startswith("[test copy; would go to sample.exampleton@example.org] ")) for to, subject, _ in outbox.sent] == [
+        ("developer@example.org", True)]
+    # The candidate receives nothing, but the app treats the letter as sent, so the round can be tried to the end.
+    assert (draft.status, draft.redirected) == ("SENT", True) and draft.sent_at is not None and a.status == states.CONTACTED
     monkeypatch.setattr(settings, "EMAIL_REDIRECT_TO", "")
-    emails.send(session, draft, outbox)  # the redirect is removed: now it goes for real
-    assert outbox.sent[1][0] == "sample.exampleton@example.org" and not outbox.sent[1][1].startswith("[would go")
-    assert (draft.status, draft.redirected) == ("SENT", False) and a.status == states.CONTACTED
+    with pytest.raises(emails.DraftError):
+        emails.send(session, draft, outbox)  # nor is it sent to the candidate later, once test mode is off
+    assert len(outbox.sent) == 1
 
 
 def test_an_email_needs_an_address_and_a_changed_approval_has_to_be_given_again(session, tmp_path):
@@ -267,7 +268,7 @@ def test_the_model_is_given_the_text_without_the_name_and_its_wording_is_kept_wh
 @pytest.mark.parametrize("damage, why", [
     (lambda t, ref: t.replace("cl. 3.3", "the rules"), "dropped the citation cl. 3.3"),
     (lambda t, ref: t.replace(ref, "your application"), "dropped the application reference"),
-    (lambda t, ref: t.replace("seven days", "14 days"), "introduced figures"),
+    (lambda t, ref: t.replace("Yours sincerely", "Reply within 97 days. Yours sincerely"), "introduced figures"),
     (lambda t, ref: t.replace("Assistant Professor", "the post"), "dropped the post name Assistant Professor"),
     (lambda t, ref: t.replace(emails.NAME_TOKEN, "Applicant"), "dropped the greeting"),
     (lambda t, ref: "OK", "not a usable message"),
@@ -284,8 +285,12 @@ def test_a_rewording_that_changes_a_fact_is_refused_and_the_draft_is_untouched(s
 def test_rewording_fails_safely_when_the_model_is_down_or_the_draft_is_unfinished(session, tmp_path):
     a, draft = _decided(session, tmp_path)
     before = draft.body
-    with pytest.raises(emails.DraftError, match="not available"):
+    with pytest.raises(emails.DraftError, match="busy or failing"):
         emails.reword(session, draft, FakeProvider(texts=[RuntimeError("503")]))
+    from llm.interface import ExtractionFailure
+
+    with pytest.raises(emails.DraftError, match="free allowance"):
+        emails.reword(session, draft, FakeProvider(texts=[ExtractionFailure("429", kind="quota")]))
     assert draft.body == before
     with pytest.raises(emails.DraftError, match="cannot write text"):
         emails.reword(session, draft, object())
@@ -317,21 +322,57 @@ def test_the_digest_groups_an_openings_applications_by_where_they_stand(session,
 # --- the pages ---------------------------------------------------------------
 
 
-def test_the_email_is_edited_and_approved_from_the_application_page_and_waits_without_a_mail_server(client, engine, tmp_path):
+def _letter_id(engine) -> int:
+    from sqlalchemy.orm import Session as _Session
+
+    with _Session(engine) as s:
+        return s.scalars(select(EmailDraft).where(EmailDraft.kind == emails.DECISION)).one().draft_id
+
+
+def test_the_letter_is_opened_from_the_application_then_edited_and_approved_on_its_page_and_waits_without_a_mail_server(client, engine, tmp_path):
     app_id, opening_id = _assessed_on_server(engine, tmp_path, _no_net())
-    assert "Email to the candidate" not in client.get(f"/hr/applications/{app_id}").text  # no decision, no email
+    assert "Letters to the candidate" not in client.get(f"/hr/applications/{app_id}").text  # no decision, no letter
     page = client.post(f"/hr/applications/{app_id}/approve").text
-    assert "Email to the candidate" in page and "Nothing is sent until you approve it." in page and ">Approve</button>" in page
+    letter_id = _letter_id(engine)
+    # The application shows the letter as one line and opens it on its own page (clean-up step 3).
+    assert "Letters to the candidate" in page and f'href="/hr/letters/{letter_id}?back=/hr/applications/{app_id}' in page
+    assert "Read and approve the letter" in page and '<textarea name="body"' not in page
     assert "Does not meet the minimum requirements for Assistant Professor" in page  # the finding in plain words
+    letter = client.get(f"/hr/letters/{letter_id}?back=/hr/applications/{app_id}").text
+    assert "Nothing is sent until you approve it." in letter and ">Approve</button>" in letter and "Back to where you were" in letter
 
     form = {"to_address": "sample.exampleton@example.org", "subject": "Outcome of screening", "do": "save",
+            "back": f"/hr/applications/{app_id}",
             "body": "Dear Applicant,\n\nYour application has been examined. NET or SET was not found (cl. 3.3).\n\nHuman Resources"}
-    assert "Draft saved." in client.post(f"/hr/applications/{app_id}/email", data=form).text
-    waiting = client.post(f"/hr/applications/{app_id}/email", data={**form, "do": "approve"}).text
-    assert "Approved, but not sent: no mail server is configured" in waiting and "Approved, not yet sent to the candidate." in waiting
+    assert "Saved." in client.post(f"/hr/letters/{letter_id}", data=form).text
+    waiting = client.post(f"/hr/letters/{letter_id}", data={**form, "do": "approve"})
+    # Refused for want of a mail server: the person stays on the letter, which is approved and waits.
+    assert waiting.url.path == f"/hr/letters/{letter_id}" and "Approved, but not sent: no mail server is configured" in waiting.text
+    assert "Approved, not yet sent" in waiting.text
     assert client.get(f"/applications/{app_id}").json()["status"] == "HR_APPROVED"
-    bad = client.post(f"/hr/applications/{app_id}/email", data={**form, "to_address": "nope"}).text
+    bad = client.post(f"/hr/letters/{letter_id}", data={**form, "to_address": "nope"}).text
     assert "Enter a valid email address." in bad
+
+
+def test_a_sent_letter_goes_back_to_the_page_it_was_opened_from(client, engine, tmp_path, monkeypatch):
+    app_id, _ = _assessed_on_server(engine, tmp_path)
+    client.post(f"/hr/applications/{app_id}/approve")
+    letter_id = _letter_id(engine)
+
+    class Box:
+        def send(self, *a):
+            pass
+
+    monkeypatch.setattr(emails, "SmtpTransport", Box)
+    monkeypatch.setattr(settings, "SMTP_HOST", "mail.example.org")
+    monkeypatch.setattr(settings, "SMTP_FROM", "hr@example.org")
+    with __import__("sqlalchemy.orm", fromlist=["Session"]).Session(engine) as s:
+        d = s.get(EmailDraft, letter_id)
+        form = {"to_address": d.to_address, "subject": d.subject, "body": d.body}
+    sent = client.post(f"/hr/letters/{letter_id}", data={**form, "do": "approve", "back": f"/hr/applications/{app_id}#email"})
+    assert sent.url.path == f"/hr/applications/{app_id}" and "Approved and sent." in sent.text
+    elsewhere = client.post(f"/hr/letters/{letter_id}", data={**form, "do": "save", "back": "https://evil.example/"})
+    assert elsewhere.url.path == f"/hr/letters/{letter_id}"  # only a page of this site is gone back to
 
 
 def test_words_changed_on_an_approved_letter_are_the_words_that_approve_then_approves(client, engine, tmp_path):
@@ -340,50 +381,53 @@ def test_words_changed_on_an_approved_letter_are_the_words_that_approve_then_app
 
     app_id, _ = _assessed_on_server(engine, tmp_path)
     client.post(f"/hr/applications/{app_id}/approve")
+    letter_id = _letter_id(engine)
     with _Session(engine) as s:
-        draft = s.scalars(select(EmailDraft)).one()
+        draft = s.get(EmailDraft, letter_id)
         form = {"to_address": "sample.exampleton@example.org", "subject": draft.subject, "body": draft.body}
-    client.post(f"/hr/applications/{app_id}/email", data={**form, "do": "approve"})
+    client.post(f"/hr/letters/{letter_id}", data={**form, "do": "approve"})
     with _Session(engine) as s:
-        first = s.scalars(select(EmailDraft)).one()
+        first = s.get(EmailDraft, letter_id)
         assert first.status == "APPROVED" and first.drafted_by == "template"  # approved as the system wrote it
         approved_at = first.approved_at
 
     # Approve again with nothing changed: the letter stays as approved, and is not turned into someone's own writing.
-    client.post(f"/hr/applications/{app_id}/email", data={**form, "do": "approve"})
+    client.post(f"/hr/letters/{letter_id}", data={**form, "do": "approve"})
     with _Session(engine) as s:
-        same = s.scalars(select(EmailDraft)).one()
+        same = s.get(EmailDraft, letter_id)
         assert same.status == "APPROVED" and same.drafted_by == "template" and same.approved_at == approved_at
 
     changed = form["body"].replace("Thank you for applying", "Thank you very much for applying")
     assert changed != form["body"]
-    page = client.post(f"/hr/applications/{app_id}/email", data={**form, "body": changed, "do": "approve"}).text
+    page = client.post(f"/hr/letters/{letter_id}", data={**form, "body": changed, "do": "approve"}).text
     assert "Thank you very much for applying" in page
     with _Session(engine) as s:
-        now = s.scalars(select(EmailDraft)).one()
+        now = s.get(EmailDraft, letter_id)
         assert "Thank you very much for applying" in now.body and now.status == "APPROVED" and now.drafted_by == "person"
         assert now.approved_at > approved_at  # approved afresh, with the words it now has
 
 
-def test_rewording_and_discarding_from_the_page(client, engine, tmp_path):
+def test_rewording_and_discarding_from_the_letter_page(client, engine, tmp_path):
     from sqlalchemy.orm import Session as _Session
 
     app_id, _ = _assessed_on_server(engine, tmp_path)
     client.post(f"/hr/applications/{app_id}/approve")
+    letter_id = _letter_id(engine)
     with _Session(engine) as s:
-        draft = s.scalars(select(EmailDraft)).one()
+        draft = s.get(EmailDraft, letter_id)
         form = {"to_address": draft.to_address, "subject": draft.subject, "body": draft.body}
-    reworded = client.post(f"/hr/applications/{app_id}/email", data={**form, "do": "reword"}).text
+    reworded = client.post(f"/hr/letters/{letter_id}", data={**form, "do": "reword"}).text
     assert "Reworded by the language model. Read it before approving." in reworded and "the language model, from the system" in reworded
-    gone = client.post(f"/hr/applications/{app_id}/email", data={**form, "do": "discard"}).text
-    assert "Draft discarded. Nothing was sent." in gone and "No email is drafted for this decision." in gone
-    assert "There is no email draft" in client.post(f"/hr/applications/{app_id}/email", data={**form, "do": "save"}).text
+    gone = client.post(f"/hr/letters/{letter_id}", data={**form, "do": "discard", "back": f"/hr/applications/{app_id}"})
+    assert gone.url.path == f"/hr/applications/{app_id}" and "Discarded. Nothing was sent." in gone.text
+    assert "Read and approve" not in gone.text  # nothing waits any more
+    assert "can no longer be changed" in client.post(f"/hr/letters/{letter_id}", data={**form, "do": "save"}).text
 
 
 def test_the_digest_page(client, engine, tmp_path):
     app_id, opening_id = _assessed_on_server(engine, tmp_path, _no_net())
     page = client.get(f"/hr/openings/{opening_id}/digest").text
-    assert "Assessed, waiting for an HR decision (1)" in page and "NET / SET / SLET: no NET" in page and "not ranked" in page
+    assert "Assessed, waiting for an HR decision (1)" in page and "NET / SET / SLET: no NET" in page and "Not ranked" in page
     client.post(f"/hr/applications/{app_id}/approve")
     page = client.get(f"/hr/openings/{opening_id}/digest").text
     assert "Decided by HR (1)" in page and "Approved as assessed: does not meet the minimum qualifications." in page and "Drafted" in page
@@ -392,14 +436,15 @@ def test_the_digest_page(client, engine, tmp_path):
     assert client.get("/hr/openings/999999/digest").status_code == 404
 
 
-def test_the_page_says_where_the_email_will_really_go(client, engine, tmp_path, monkeypatch):
+def test_the_letter_page_says_where_the_email_will_really_go(client, engine, tmp_path, monkeypatch):
     app_id, _ = _assessed_on_server(engine, tmp_path)
     client.post(f"/hr/applications/{app_id}/approve")
-    assert "Test mode." not in client.get(f"/hr/applications/{app_id}").text  # no mail server: nothing can go anywhere
+    page = f"/hr/letters/{_letter_id(engine)}"
+    assert "Test mode." not in client.get(page).text  # no mail server: nothing can go anywhere
     monkeypatch.setattr(settings, "SMTP_HOST", "mail.example.org")
     monkeypatch.setattr(settings, "SMTP_FROM", "hr@example.org")
-    live = client.get(f"/hr/applications/{app_id}").text
+    live = client.get(page).text
     assert "Live." in live and "delivers this email to the address in the To box" in live and "Approve and send" in live
     monkeypatch.setattr(settings, "EMAIL_REDIRECT_TO", "catch-all@example.org")
-    test_mode = client.get(f"/hr/applications/{app_id}").text
-    assert "Test mode." in test_mode and "catch-all@example.org" in test_mode and "The candidate receives nothing" in test_mode
+    test_mode = client.get(page).text
+    assert "Test mode." in test_mode and "catch-all@example.org" in test_mode and "not to the" in test_mode

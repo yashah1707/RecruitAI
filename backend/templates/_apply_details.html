@@ -1,0 +1,81 @@
+{# The fuller statements on the application form (backend.form_details). Needs f (the form as typed), d (its details as
+   typed). #}
+{% macro err(name) %}{% if f.errors.get(name) %}<span class="error">{{ f.errors[name] }}</span>{% endif %}{% endmacro %}
+{% macro education(level, title, marks=True, hint=None) %}
+<fieldset data-level="{{ level }}">
+  <legend>{{ title }}</legend>
+  {% if hint %}<p class="hint">{{ hint }}</p>{% endif %}
+  {% if level != "phd" %}
+  <label>Degree <span class="hint">(for example {{ "B.Sc., B.Tech., B.Com." if level == "ug" else "M.Sc., M.Tech., M.A." }})</span>
+    <input name="{{ level }}_degree" value="{{ d.get(level ~ '_degree', '') }}" maxlength="120">{{ err(level ~ "_degree") }}</label>
+  {% endif %}
+  <label>{% if level == "phd" %}Subject{% else %}Subject or branch <span class="hint">(for example {{ "Computer Engineering, Physics, Accounting" if level == "ug" else "Computer Science and Engineering, Physics" }})</span>{% endif %}
+    <input name="{{ level }}_subject" value="{{ d.get(level ~ '_subject', '') }}" maxlength="120">{{ err(level ~ "_subject") }}</label>
+  <label>University or college <input name="{{ level }}_institution" value="{{ d.get(level ~ '_institution', '') }}" maxlength="200">{{ err(level ~ "_institution") }}</label>
+  <label>Year {{ "of passing" if marks else "" }} <input name="{{ level }}_year" value="{{ d.get(level ~ '_year', '') }}" inputmode="numeric" maxlength="4" class="short">{{ err(level ~ "_year") }}</label>
+  {% if marks %}
+  <div class="reserve">
+    <label>Result given as
+      <select name="{{ level }}_marks_kind">
+        <option value="">Choose</option>
+        {% for code, words in MARKS_KINDS.items() %}<option value="{{ code }}" {{ "selected" if d.get(level ~ '_marks_kind') == code }}>{{ words }}</option>{% endfor %}
+      </select>{{ err(level ~ "_marks_kind") }}</label>
+    <label>Percentage or CGPA <input name="{{ level }}_marks" value="{{ d.get(level ~ '_marks', '') }}" inputmode="decimal" maxlength="6">{{ err(level ~ "_marks") }}</label>
+    <label>CGPA out of <span class="hint">(CGPA only)</span>
+      <select name="{{ level }}_scale">
+        <option value="">—</option>
+        {% for s in CGPA_SCALES %}<option value="{{ s }}" {{ "selected" if d.get(level ~ '_scale') == s|string }}>{{ s }}</option>{% endfor %}
+      </select>{{ err(level ~ "_scale") }}</label>
+  </div>
+  {% endif %}
+</fieldset>
+{% endmacro %}
+
+<strong class="form-title">Your education</strong>
+{{ education("ug", "Bachelor's degree (UG)") }}
+{{ education("pg", "Master's degree (PG)") }}
+<fieldset>
+  <legend>Do you hold a Ph.D.?</legend>
+  {% for code, words in PHD_STATUSES.items() %}
+  <label class="choice"><input type="radio" name="phd_status" value="{{ code }}" {{ "checked" if d.get("phd_status") == code }}> {{ words }}</label>
+  {% endfor %}
+  {{ err("phd_status") }}
+</fieldset>
+<div data-shown-when="phd_status" data-shown-for="AWARDED SUBMITTED">
+{{ education("phd", "Your Ph.D.", marks=False, hint="If the thesis is submitted but not yet awarded, give the year it was submitted.") }}
+</div>
+
+<strong class="form-title">NET, SET or SLET</strong>
+<fieldset>
+  <legend>Have you cleared NET, SET or SLET?</legend>
+  <label class="choice"><input type="radio" name="net_cleared" value="yes" {{ "checked" if d.get("net_cleared") == "yes" }}> Yes</label>
+  <label class="choice"><input type="radio" name="net_cleared" value="no" {{ "checked" if d.get("net_cleared") == "no" }}> No</label>
+  {{ err("net_cleared") }}
+</fieldset>
+<fieldset data-shown-when="net_cleared" data-shown-for="yes">
+  <legend>The examination</legend>
+  <label>Examination
+    <select name="net_exam"><option value="">Choose</option>
+      {% for code, words in EXAMS.items() %}<option value="{{ code }}" {{ "selected" if d.get("net_exam") == code }}>{{ words }}</option>{% endfor %}
+    </select>{{ err("net_exam") }}</label>
+  <label>Subject <input name="net_subject" value="{{ d.get('net_subject', '') }}" maxlength="120">{{ err("net_subject") }}</label>
+  <label>Year cleared <input name="net_year" value="{{ d.get('net_year', '') }}" inputmode="numeric" maxlength="4" class="short">{{ err("net_year") }}</label>
+</fieldset>
+
+<strong class="form-title">Posts you have held</strong>
+<p class="hint">Teaching, research or industry posts, newest first. Leave this empty if you have held none.</p>
+{% for n in range(1, POST_ROWS + 1) %}
+{% set k = "exp" ~ n ~ "_" %}
+{% set filled = d.get(k ~ "institution") or d.get(k ~ "post") or d.get(k ~ "from") %}
+<fieldset class="post-row" data-post-row="{{ n }}" {% if n > 1 and not filled %}data-spare{% endif %}>
+  <legend>Post {{ n }}</legend>
+  <div class="reserve">
+    <label>Institution <input name="{{ k }}institution" value="{{ d.get(k ~ 'institution', '') }}" maxlength="200">{{ err(k ~ "institution") }}</label>
+    <label>Post <input name="{{ k }}post" value="{{ d.get(k ~ 'post', '') }}" maxlength="120">{{ err(k ~ "post") }}</label>
+    <label>From <input type="month" name="{{ k }}from" value="{{ d.get(k ~ 'from', '') }}">{{ err(k ~ "from") }}</label>
+    <label>To <input type="month" name="{{ k }}to" value="{{ d.get(k ~ 'to', '') }}">{{ err(k ~ "to") }}</label>
+  </div>
+  <label class="choice"><input type="checkbox" name="{{ k }}current" value="yes" {{ "checked" if d.get(k ~ "current") == "yes" }}> I still hold this post</label>
+</fieldset>
+{% endfor %}
+<button type="button" class="secondary sm" data-add-post hidden>{{ ui.icon("plus") }} Add another post</button>

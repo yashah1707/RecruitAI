@@ -1,54 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ o.reference }} · RecruitAI{% endblock %}
+{% block back_href %}/hr/openings{% endblock %}{% block back_label %}the openings{% endblock %}
 {% block trail %}<a href="/hr/openings">Openings</a> › {{ o.reference }}{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <p class="eyebrow">{{ o.school.name }}{% if o.department %} · {{ o.department.name }}{% endif %}</p>
-    <h1>{{ o.reference }} · {{ DESIGNATIONS[o.designation] }}</h1>
-  </div>
-  {% if can_edit %}
-  <form method="post" action="/hr/openings/{{ o.opening_id }}/{{ "close" if o.status == "OPEN" else "reopen" }}" class="actions">
-    <a class="button secondary" href="/apply/{{ o.opening_id }}">{{ ui.icon("external") }} Its application form</a>
-    {% if o.status == "OPEN" %}
-    <button type="submit" class="danger" {{ ui.confirm("Applicants will no longer be able to apply for " ~ o.reference ~ ". Applications already received are kept, and you can reopen it later.", "Close this opening?", "Close this opening") }}>Close this opening</button>
-    {% else %}
-    <button type="submit" class="secondary">Reopen this opening</button>
-    {% endif %}
-    <a class="button" href="/hr/openings/{{ o.opening_id }}/edit">{{ ui.icon("edit") }} Edit this opening</a>
-  </form>
-  {% endif %}
-</div>
+{% with tab = "applications" %}{% include "_opening_head.html" %}{% endwith %}
 
+{% if outcomes %}
 <section class="panel">
-  <dl class="facts cols">
-    {% call ui.fact("Status") %}{% if accepting %}{{ ui.badge("Accepting applications", "green") }}{% else %}{{ ui.badge("Closed", "") }}{% endif %}{% endcall %}
-    {% call ui.fact("School") %}{{ o.school.name }}{% endcall %}
-    {% if o.department %}{% call ui.fact("Department") %}{{ o.department.name }}{% endcall %}{% endif %}
-    {% if o.title %}{% call ui.fact("Title") %}{{ o.title }}{% endcall %}{% endif %}
-    {% call ui.fact("Rules that apply") %}{{ DISCIPLINE_GROUPS[o.discipline_group] }}{% endcall %}
-    {% if o.drive %}{% call ui.fact("Advertisement") %}{{ o.drive.advertisement_ref }}, published {{ o.drive.advertisement_date|ddmmyyyy }}{% endcall %}{% endif %}
-    {% call ui.fact("Closing date") %}{{ o.closing_date|ddmmyyyy or "Open-ended" }}{% endcall %}
-    {% call ui.fact("Eligibility counted as on", wide=True) %}{{ counted_on[0]|ddmmyyyy }} <span class="hint">{{ counted_on[1] }}</span>{% endcall %}
-  </dl>
-  <div class="field">
-    <label for="apply-link">Link for applicants</label>
-    {{ ui.copy_field("apply-link", request.base_url ~ "apply/" ~ o.opening_id, "Link for applicants") }}
-    <span class="hint">Works only on this computer until the application is hosted. Applicants can also email a resume quoting {{ o.reference }}.</span>
-  </div>
-</section>
-
-{% if can_edit %}
-<section class="panel">
-  <div class="card-head"><h2>Add resumes you already hold</h2></div>
-  <form method="post" action="/hr/openings/{{ o.opening_id }}/upload" enctype="multipart/form-data" class="upload">
-    {{ ui.dropzone("resumes", "Drop PDF or DOCX files here, or click to choose", "PDF or DOCX files. Several at once is fine.", accept=".pdf,.docx", multiple=True, required=True) }}
-    <div class="inline">
-      <button type="submit">{{ ui.icon("upload") }} Upload</button>
-      <span class="hint">Uploaded resumes have no form answers. They can be assessed without them; category, state and study leave can be entered on each application's page.</span>
-    </div>
-  </form>
-  {% if outcomes %}
+  <div class="card-head"><h2>Resumes uploaded</h2></div>
   <ul class="rows">
     {% for u in outcomes %}
     <li><span>{{ u.filename }}:
@@ -57,32 +16,34 @@
     </li>
     {% endfor %}
   </ul>
-  {% endif %}
 </section>
-{% else %}
-{% call ui.alert("info") %}Your account may view this opening but not change it.{% endcall %}
 {% endif %}
+{% if not can_edit %}{% call ui.alert("info") %}Your account may view this opening but not change it.{% endcall %}{% endif %}
 
 <div class="card-head section-head">
   <h2 id="applications">Applications ({{ rows|length }})</h2>
-  {% if rows %}
-  <div class="actions">
-    <a class="button secondary sm" href="/hr/openings/{{ o.opening_id }}/digest">{{ ui.icon("file") }} Digest</a>
-    <a class="button secondary sm" href="/hr/openings/{{ o.opening_id }}/emails">{{ ui.icon("mail") }} Emails to candidates</a>
-    <a class="button secondary sm" href="/hr/openings/{{ o.opening_id }}/export.xlsx">{{ ui.icon("download") }} Download as Excel</a>
-  </div>
-  {% endif %}
+  {% if can_edit %}<a class="button secondary sm" href="/hr/openings/{{ o.opening_id }}/settings#upload">{{ ui.icon("upload") }} Add resumes</a>{% endif %}
 </div>
 <p class="hint">A short-listing aid. Applications are listed in order of receipt, not ranked; every outcome needs an HR decision.</p>
+
+{% if not_asked and can_edit %}
+<div class="next quiet">
+  <p><strong>{{ not_asked }} candidate{{ "" if not_asked == 1 else "s" }} came without the form's answers</strong>
+    <span class="hint">Resumes uploaded by HR or sent by email: their education, Ph.D., NET/SET and posts are not stated
+      by them. One request each is drafted, with their private link, for you to approve on the Letters page.</span></p>
+  <form method="post" action="/hr/openings/{{ o.opening_id }}/ask-details" class="inline">
+    <button type="submit" class="secondary">{{ ui.icon("mail") }} Ask them all for their details</button></form>
+</div>
+{% endif %}
 
 {% if letters %}
 <div class="next">
   {% if can_approve %}
   <p role="status"><strong>{{ letters }} waiting for your approval.</strong> <span class="hint">Nothing is sent until you approve it.</span></p>
-  <a class="button" href="/hr/openings/{{ o.opening_id }}/emails">Read and approve them</a>
+  <a class="button" href="/hr/letters?opening={{ o.opening_id }}&with_sent=1">Read and approve them</a>
   {% else %}
   <p role="status"><strong>{{ letters }} waiting for approval.</strong> <span class="hint">An account that may approve them will do so; nothing is sent until then.</span></p>
-  <a class="button secondary" href="/hr/openings/{{ o.opening_id }}/emails">Read them</a>
+  <a class="button secondary" href="/hr/letters?opening={{ o.opening_id }}&with_sent=1">Read them</a>
   {% endif %}
 </div>
 {% endif %}
@@ -101,16 +62,17 @@
 {% set to_assess = rows|selectattr("a.status", "equalto", "EXTRACTED")|list|length %}
 {% if to_assess and can_edit %}
 <form method="post" action="/hr/openings/{{ o.opening_id }}/assess" class="next">
-  <p><strong>Read and ready to be assessed</strong>
-    <span class="hint">Checks each against the rules chosen for this opening. No language model is used.</span></p>
+  <p><strong>Read and waiting to be assessed</strong>
+    <span class="hint">Checks each against the rules chosen for this opening, counting eligibility as on
+    {{ counted_on[0]|ddmmyyyy }} ({{ counted_on[1] }}). No language model is used.</span></p>
   <button type="submit">Assess {{ to_assess }} read application(s)</button>
 </form>
 {% endif %}
 {% if out_of_date and can_edit %}
 <form method="post" action="/hr/openings/{{ o.opening_id }}/reassess" class="next">
   <p><strong>Assessed counting to another date</strong>
-    <span class="hint">These were assessed counting to another date. Eligibility for this opening is counted as on
-    {{ counted_on[0]|ddmmyyyy }}, {{ counted_on[1] }}. The earlier findings are kept as history. No language model is used.</span></p>
+    <span class="hint">Eligibility here is counted as on {{ counted_on[0]|ddmmyyyy }} ({{ counted_on[1] }}); these used
+    another date. Earlier findings are kept. No language model is used.</span></p>
   <button type="submit" class="secondary">Assess {{ out_of_date }} application(s) again as on {{ counted_on[0]|ddmmyyyy }}</button>
 </form>
 {% endif %}
@@ -142,14 +104,15 @@
     <tr data-group="{% if r.decided %}decided {{ "short" if r.decided.final_outcome == "SHORTLISTED" else "no" }}{% elif r.v %}needs{% endif %}">
       <td class="nowrap head" data-label="Reference"><a class="ref" href="/hr/applications/{{ r.a.application_id }}">{{ r.a.reference }}</a></td>
       <td class="w-m" data-label="Name">{{ r.name or "Not yet known" }}
-        <span class="sub">Category: {{ r.a.category or "Not given" }}</span></td>
+        <span class="sub">Category: {{ r.a.category or "Not given" }}</span>
+        {% if r.differences %}<a href="/hr/applications/{{ r.a.application_id }}#differences">{{ ui.badge(r.differences ~ " difference" ~ ("s" if r.differences > 1 else "") ~ " from the form", "amber", "The form and the resume reading disagree") }}</a>{% endif %}</td>
       <td class="nowrap" data-label="Received" data-value="{{ r.a.created_at|ddmmyyyy }}">{{ received[0] }} <span class="time">{{ received[1] if received|length > 1 }}</span>
         <span class="sub">{{ {"WEB_FORM": "Application form", "MANUAL_UPLOAD": "HR upload", "EMAIL": "Email", "GOOGLE_FORM": "Google Form"}.get(r.a.resume_source, r.a.resume_source) }}</span></td>
       <td data-label="Status">
         {{ ui.status_badge(r.a.status) }}
         {% if r.a.status == "PENDING_REVIEW" %}<a class="button secondary sm" href="/hr/applications/{{ r.a.application_id }}">Check fields</a>{% endif %}
         {% if r.failed_note %}<span class="error">{{ r.failed_note|why_unreadable }}</span>{% endif %}
-        {% if r.a.possible_duplicate_candidate_id %}<span class="error">Possible duplicate of an existing candidate</span>{% endif %}
+        {% if r.a.possible_duplicate_candidate_id %}<span class="error">Already applied to this opening</span>{% endif %}
         {% if r.v and r.v.eligible_designation and r.v.outcome == "RE_CATEGORISED" %}<span class="sub">Meets {{ DESIGNATIONS[r.v.eligible_designation] }}</span>{% endif %}
         {% if r.v and r.policy %}<span class="{{ "error" if "not met" in r.policy else "sub" }}">{{ r.policy }}</span>{% endif %}
       </td>
@@ -177,21 +140,9 @@
     <tr class="no-match" hidden><td colspan="6">No application matches. Clear the search or choose "All".</td></tr>
   </tbody>
 </table>
-{% if other_openings %}
-<form method="post" action="/hr/openings/{{ o.opening_id }}/move-all" class="inline bulk"
-      {{ ui.confirm("Every application here that HR has not yet decided moves to the opening you chose. Nothing is read again. An assessment already made is set aside and done again under that opening's rules.", "Move all of these applications?", "Move all") }}>
-  <label>Move all of these applications to
-    <select name="target_id">
-      {% for x in other_openings %}<option value="{{ x.opening_id }}">{{ x.reference }}: {{ DESIGNATIONS[x.designation] }}, {{ x.school.name }}</option>{% endfor %}
-    </select>
-  </label>
-  <button type="submit" class="danger">Move all</button>
-  <span class="hint">For applications filed under the wrong post. Those HR has already decided stay here.</span>
-</form>
-{% endif %}
 {% else %}
 {% call ui.empty("No applications yet.", "inbox") %}
-  <p>They arrive through the link for applicants above, by email, or as resumes you add here.</p>
+  <p>They arrive through the link for applicants (under Settings), by email, or as resumes you add there.</p>
 {% endcall %}
 {% endif %}
 {% endblock %}

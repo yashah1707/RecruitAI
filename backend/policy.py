@@ -42,7 +42,7 @@ class PolicyError(Exception):
 
 
 def add_rule(session: Session, *, school_id: str | None, designation: str, criterion: str, value: str, actor: str) -> UniversityPolicyRule:
-    if school_id is not None and session.get(School, school_id) is None:
+    if school_id is not None and (session.get(School, school_id) is None or not session.get(School, school_id).is_open):
         raise PolicyError("Choose a school, or every school.")
     if designation not in RANK_NAMES:
         raise PolicyError("Choose the post the criterion is for.")

@@ -16,6 +16,7 @@ Every outcome, a clean pass included, still goes to HR for approval (Gate 2).
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import date
 
@@ -91,6 +92,41 @@ def assess_application(session: Session, application: Application, as_of: date |
     session.flush()
     logger.info("application_assessed id=%s outcome=%s", application.application_id, decision.outcome)
     return decision
+
+
+_held = [0]  # how many `held()` blocks are open; while any is, nothing is assessed on its own
+
+
+@contextmanager
+def held():
+    """Within this block an application that becomes ready is left for the Assess button, as it once always was.
+
+    For tests that assess on a date of their own choosing; the application itself never holds.
+    """
+    _held[0] += 1
+    try:
+        yield
+    finally:
+        _held[0] -= 1
+
+
+def assess_when_ready(session: Session, application: Application) -> bool:
+    """Assess at once an application that has just become ready (EXTRACTED). Returns whether it was assessed.
+
+    Called wherever an application becomes ready: after reading, after a person checks its fields or settles who it
+    belongs to, after a correction, a move, a reopened or returned decision, or a change to its opening's rules or
+    date (the user's decision, 2026-11-27). Never raises: a fault here is logged and leaves the application ready, for
+    the Assess button on its opening's page; it never undoes what made it ready.
+    """
+    if application.status != states.EXTRACTED or application.opening_id is None or _held[0]:
+        return False
+    try:
+        with session.begin_nested():
+            assess_application(session, application)
+        return True
+    except Exception as exc:  # the reading or the edit stands; the opening's Assess button is the way back
+        logger.warning("auto_assess_failed id=%s kind=%s", application.application_id, type(exc).__name__)
+        return False
 
 
 def assess_opening(session: Session, opening_id: int, as_of: date | None = None) -> dict[str, int]:

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Edit {{ o.reference }} · RecruitAI{% endblock %}
+{% block back_href %}/hr/openings/{{ o.opening_id }}{% endblock %}{% block back_label %}{{ o.reference }}{% endblock %}
 {% block trail %}<a href="/hr/openings">Openings</a> › <a href="/hr/openings/{{ o.opening_id }}">{{ o.reference }}</a> › Edit{% endblock %}
 {% macro err(name) %}{% if errors.get(name) %}<span class="error">{{ errors[name] }}</span>{% endif %}{% endmacro %}
 {% block content %}
@@ -20,12 +21,19 @@
     </select>
     {{ err("discipline_group") }}
     <span class="hint">Changing this changes the regulation every applicant here is judged under.
-      {% if assessed %}<strong>{{ assessed }} assessed application(s) will be set aside and must be assessed again.</strong>{% endif %}
+      {% if assessed %}<strong>{{ assessed }} assessed application(s) not yet decided will be assessed again under the new rules.</strong>{% endif %}
       {% if decided %}{{ decided }} already decided by HR will keep their decision; look at them again yourself.{% endif %}</span>
   </label>
 
   <label>Department <span class="hint">(optional)</span>
-    <input name="department_name" value="{{ v.department_name }}" maxlength="200">
+    <select name="department_id">
+      {% if whole_school %}<option value="">Whole school</option>{% endif %}
+      {% for d in departments %}
+      <option value="{{ d.department_id }}" {{ "selected" if v.get("department_id") == d.department_id|string }}>{{ d.name }}{% if d.closed_at %} (closed){% endif %}</option>
+      {% endfor %}
+    </select>
+    {{ err("department_id") }}
+    <span class="hint">If the one you need is missing, ask the university administrator to add it on the Schools page.</span>
   </label>
 
   <label>Title <span class="hint">(optional, shown to applicants)</span>
@@ -40,10 +48,11 @@
   <label>Eligibility counted as on <span class="hint">(optional)</span>
     <input type="date" name="eligibility_date" value="{{ v.eligibility_date }}">
     {{ err("eligibility_date") }}
-    <span class="hint">The date on which qualifications and experience are counted, if the advertisement names one.
-      Left empty, the closing date is used. Until that date has passed, the count runs to the day of assessment.
-      {% if assessed %}If a change here moves the date in force, the {{ assessed }} assessed application(s) not yet decided are set aside to be assessed again.{% endif %}</span>
+    <span class="hint">If the advertisement names one; empty means the closing date (until it passes, the day of assessment).
+      {% if assessed %}If a change here moves the date in force, the {{ assessed }} assessed application(s) not yet decided are assessed again.{% endif %}</span>
   </label>
+
+  {% include "_opening_details.html" %}
 
   <div class="inline"><button type="submit">Save changes</button> <a class="button ghost" href="/hr/openings/{{ o.opening_id }}">Cancel</a></div>
 </form>

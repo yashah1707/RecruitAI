@@ -151,16 +151,6 @@ def references_lower_qualification(evidence: str | None) -> bool:
     return any(m in haystack for m in _LOWER_QUALIFICATION_MARKERS)
 
 
-def looks_like_cgpa(value: float | None, evidence: str | None) -> bool:
-    """Whether a marks_pct value is really a grade point, not a percentage."""
-    if value is None:
-        return False
-    if value <= MAX_IMPLAUSIBLE_PERCENTAGE:
-        return True
-    haystack = (evidence or "").lower()
-    return any(marker in haystack for marker in _CGPA_MARKERS)
-
-
 @dataclass
 class ReviewOutcome:
     """Whether the row needs review, and the field-level reasons why.

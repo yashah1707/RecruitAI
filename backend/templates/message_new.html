@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Write to candidates · RecruitAI{% endblock %}
+{% block back_href %}/hr/letters{% endblock %}{% block back_label %}Letters{% endblock %}
+{% block trail %}<a href="/hr/letters">Letters waiting</a> › Write to candidates{% endblock %}
+{% block content %}
+{{ ui.page_head("Write to candidates", "One message, drafted for each candidate you choose. Nothing is sent until you approve it on the Letters page.") }}
+{# Two ways of choosing, one shown at a time (asked in testing, 2026-12-02): a group in some openings, or candidates
+   picked by hand. Each candidate's row says which openings and groups it is in, so the page can count who will get
+   a draft before anything is drafted. Without scripts both parts show, and "how" says which one counts. #}
+{% set picking = v.group == PICKED %}
+<form method="post" action="/hr/messages" class="write-to" data-write-to>
+  {% if error %}<p class="error" role="alert">Not drafted. {{ error }}</p>{% endif %}
+
+  <section class="panel">
+  <h2>1. Who it is for</h2>
+  <div class="seg" role="radiogroup" aria-label="How to choose">
+    <label><input type="radio" name="how" value="group" {{ "checked" if not picking }}> A group of candidates</label>
+    <label><input type="radio" name="how" value="pick" {{ "checked" if picking }}> Candidates I pick</label>
+  </div>
+
+  <div data-shown-when="how" data-shown-for="group" class="stack">
+    {# Two dropdowns on one line (the user's choice, 2026-12-02): the openings as a list of tick boxes that opens
+       and closes, any mix of them; the group as an ordinary dropdown. #}
+    {% set chosen = openings|selectattr("opening_id", "in", v.opening_ids)|list %}
+    <div class="pick-row">
+      <div class="field">
+        <span id="openings-label">Openings</span>
+        <details class="multi" data-multi>
+          <summary aria-labelledby="openings-label"><span data-multi-words>{% if not chosen %}Choose openings{% elif chosen|length == 1 %}{{ chosen[0].reference }}{% else %}{{ chosen|length }} openings chosen{% endif %}</span>{{ ui.icon("chevron-down") }}</summary>
+          <div class="multi-panel">
+            {% for o in openings %}
+            <label class="choice"><input type="checkbox" name="opening_id" data-ref="{{ o.reference }}" value="{{ o.opening_id }}" {{ "checked" if o.opening_id in v.opening_ids }}>
+              <span><strong>{{ o.reference }}</strong> · {{ DESIGNATIONS.get(o.designation, "") }}{% if o.title %} · {{ o.title }}{% endif %}
+                <span class="sub">{{ o.school.name }}{% if o.department %} ({{ o.department.name }}){% endif %}</span></span></label>
+            {% endfor %}
+          </div>
+        </details>
+      </div>
+      <label class="field">Candidates
+        <select name="group">
+          <option value="">Choose who</option>
+          {% for code, words in GROUPS.items() if code != PICKED %}<option value="{{ code }}" {{ "selected" if v.group == code }}>{{ words }}</option>{% endfor %}
+        </select></label>
+    </div>
+    <div class="who-count" aria-live="polite" data-group-count hidden>
+      <p><strong data-count-words></strong></p>
+      <details data-count-list-wrap><summary>See who</summary><ul class="who-list" data-count-list></ul></details>
+    </div>
+  </div>
+
+  <div data-shown-when="how" data-shown-for="pick" class="stack">
+    {% if people %}
+    <div class="pick-bar">
+      <label>Opening
+        <select data-pick-opening>
+          <option value="">All openings</option>
+          {% for o in openings %}<option value="{{ o.opening_id }}">{{ o.reference }} · {{ DESIGNATIONS.get(o.designation, "") }}</option>{% endfor %}
+        </select></label>
+      <label class="search">{{ ui.icon("search") }}<span class="sr">Search the candidates</span>
+        <input type="search" placeholder="Search by name or reference" data-pick-search></label>
+      <p class="hint" aria-live="polite"><strong data-picked-count>0</strong> ticked</p>
+    </div>
+    <div class="table-wrap">
+    <table class="table pick-table" id="people">
+      <thead><tr><th><span class="sr">Tick</span></th><th>Name</th><th>Reference</th><th>Opening</th><th>Where it stands</th></tr></thead>
+      <tbody>
+        {% for p in people %}
+        <tr data-opening="{{ p.o.opening_id }}" data-groups="{{ p.groups|join(' ') }}" data-name="{{ p.name or 'Name not known' }}" data-ref="{{ p.a.reference }}">
+          <td><input type="checkbox" name="application_id" value="{{ p.a.application_id }}" aria-label="Write to {{ p.a.reference }}" {{ "checked" if p.a.application_id in v.get("picked", []) }}></td>
+          <td class="head">{{ p.name or "Name not known" }}</td>
+          <td class="nowrap">{{ p.a.reference }}</td>
+          <td class="nowrap">{{ p.o.reference }} <span class="sub">{{ DESIGNATIONS.get(p.o.designation, "") }}</span></td>
+          <td>{{ ui.status_badge(p.a.status) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p class="hint" data-pick-none hidden>No candidate matches. Choose "All openings" or clear the search.</p>
+    {% else %}<p class="hint">No candidate yet in the openings you may change.</p>{% endif %}
+  </div>
+  </section>
+
+  <section class="panel stack">
+  <h2>2. The message</h2>
+  <label>Subject <input name="subject" maxlength="200" required value="{{ v.subject }}"></label>
+  <label>Message
+    <textarea name="body" rows="10" maxlength="8000" required>{{ v.body }}</textarea></label>
+  <div class="hint tokens">Filled in for each candidate (press one to put it where you are typing):
+    {% for token, words in TOKENS.items() %}<button type="button" class="chip" data-insert="{{ token }}" title="{{ words }}"><code>{{ token }}</code> {{ words }}</button>{% endfor %}
+    <br>For example: "Dear {name}, about your application {reference} for the post of {post} ..."</div>
+  <div class="inline"><button type="submit">Draft the messages</button> <a class="button ghost" href="/hr/letters">Cancel</a></div>
+  <span class="hint">Withdrawn applications are left out. You then read the drafts, tick, and approve to send.</span>
+  </section>
+</form>
+{% endblock %}

@@ -5,7 +5,8 @@
   {{ ui.icon("info") }}
   <h1>{{ title }}</h1>
   <p>{{ text }}</p>
-  <p class="actions">{% if request.state.user|default(None) %}<a class="button" href="/">Back to the first page</a>
+  <p class="actions"><button type="button" data-go-back hidden>{{ ui.icon("arrow-left") }} Go back</button>
+    {% if request.state.user|default(None) %}<a class="button secondary" href="/">Back to the first page</a>
     {% else %}<a class="button" href="/apply">See the faculty openings</a> <a class="button secondary" href="/login">Staff sign-in</a>{% endif %}</p>
 </div>
 {% endblock %}

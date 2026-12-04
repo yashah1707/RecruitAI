@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Letters{% if only %} · {{ only.reference }}{% endif %} · RecruitAI{% endblock %}
+{% block back_href %}{% if only %}/hr/openings/{{ only.opening_id }}{% else %}/{% endif %}{% endblock %}{% block back_label %}{% if only %}{{ only.reference }}{% else %}Home{% endif %}{% endblock %}
+{% block trail %}{% if only %}<a href="/hr/openings">Openings</a> › <a href="/hr/openings/{{ only.opening_id }}">{{ only.reference }}</a> › Letters{% endif %}{% endblock %}
+{% block content %}
+{% if only %}
+{% with tab = "letters" %}{% include "_opening_head.html" %}{% endwith %}
+<div class="card-head section-head"><h2>{{ "All letters of this opening" if sent else "Letters of this opening not yet sent" }}</h2>
+  {% if can_write %}<a class="button secondary sm" href="/hr/messages/new?opening_id={{ only.opening_id }}">{{ ui.icon("mail") }} Write to candidates</a>{% endif %}</div>
+{% else %}
+{% call ui.page_head("Letters", ("All letters to candidates" if sent else "Letters not yet sent") ~ ", from all the openings you may see.") %}
+  {% if can_write %}<a class="button" href="/hr/messages/new">{{ ui.icon("mail") }} Write to candidates</a>{% endif %}
+{% endcall %}
+{% endif %}
+
+{% if not mail_configured %}
+{% call ui.alert("warning", "No mail server is configured.") %}Ticked emails will be approved and will wait; nothing can be sent.{% endcall %}
+{% elif redirect_to %}
+{% call ui.alert("warning", "Test mode.", "status") %}Every email goes to <strong>{{ redirect_to }}</strong> instead of the candidate; the app
+  then treats it as sent. The candidates receive nothing.{% endcall %}
+{% else %}
+{% call ui.alert("info", "Live.") %}Every ticked email is delivered to the candidate's address shown in its row.{% endcall %}
+{% endif %}
+
+<p class="inline">
+  {% if only %}<a class="button ghost sm" href="/hr/letters{% if sent %}?with_sent=1{% endif %}">All openings</a>{% endif %}
+  <a class="button ghost sm" href="/hr/letters?{{ ("opening=" ~ only.opening_id ~ "&") if only else "" }}{{ "" if sent else "with_sent=1" }}">{{ "Only those not yet sent" if sent else "Show sent letters too" }}</a>
+</p>
+
+{% if not sendable and rows|selectattr("d.status", "in", ["DRAFT", "APPROVED"])|list %}{% call ui.alert("info") %}Your account may read these letters but not approve them.{% endcall %}{% endif %}
+{% if counts.values()|sum %}
+{% call ui.about("How this works") %}<p>Open a letter to read it in full, change it, reword it, approve it or discard it. To send
+  several at once, tick them (or "Tick all") and press the button under the list. An account sends only where it may
+  approve; a letter it may not approve has no box.</p>{% endcall %}
+{% with action="/hr/letters", across=not only, discard=true %}{% include "_letters_table.html" %}{% endwith %}
+{% else %}
+{% call ui.empty("No letter is waiting." if not sent else "No letters yet.", "mail") %}<p>Letters appear here when they are drafted: on
+  receipt of an application, on a decision, an interview, a result or an offer, or when you write one.</p>{% endcall %}
+{% endif %}
+{% endblock %}

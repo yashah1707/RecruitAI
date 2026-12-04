@@ -1,0 +1,34 @@
+{# The head of every page of one opening, and its four tabs (clean-up step 4).
+   Needs: o, tab ("applications", "interviews", "letters" or "settings"), accepting. #}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">{{ o.school.name }}{% if o.department %} · {{ o.department.name }}{% endif %}</p>
+    <h1>{{ o.reference }} · {{ DESIGNATIONS[o.designation] }}</h1>
+    <p class="lede">{% if accepting %}{{ ui.badge("Accepting applications", "green") }}{% elif o.status == "CANCELLED" %}{{ ui.badge("Cancelled", "red") }}{% else %}{{ ui.badge("Closed", "") }}{% endif %}
+      Closes {{ o.closing_date|ddmmyyyy or "open-ended" }}{% if o.posts %} · {{ o.posts }} post{{ "" if o.posts == 1 else "s" }}{% endif %}</p>
+  </div>
+  <div class="actions">
+    <a class="button secondary" href="/apply/{{ o.opening_id }}" target="_blank" rel="noopener" title="Opens in a new tab: the page candidates see">{{ ui.icon("external") }} Its application form</a>
+    <details class="menu printmenu">
+      <summary class="button secondary">{{ ui.icon("download") }} Print or download {{ ui.icon("chevron-down") }}</summary>
+      <div class="menu-panel">
+        <a href="/hr/openings/{{ o.opening_id }}/digest">{{ ui.icon("file") }} Digest: where each application stands</a>
+        <a href="/hr/openings/{{ o.opening_id }}/record">{{ ui.icon("print") }} Full record of the opening</a>
+        <a href="/hr/openings/{{ o.opening_id }}/merit">{{ ui.icon("print") }} Merit list, for the Selection Committee</a>
+        <a href="/hr/openings/{{ o.opening_id }}/export.xlsx">{{ ui.icon("download") }} Everything, as an Excel file</a>
+      </div>
+    </details>
+  </div>
+</div>
+{% if o.status == "CANCELLED" %}
+{% call ui.alert("warning", "This opening was cancelled") %}{{ o.cancel_reason }}{% if o.closed_at %} ({{ (o.closed_at|ddmmyyyy).split(" ")[0] }}){% endif %}.
+  It takes no applications and cannot be reopened. The applications are kept; telling those applicants is for you to do.{% endcall %}
+{% endif %}
+<nav class="tabs" aria-label="Parts of this opening">
+  {% for key, words, href in (("applications", "Applications", "/hr/openings/" ~ o.opening_id),
+                              ("interviews", "Interviews", "/hr/openings/" ~ o.opening_id ~ "/interviews"),
+                              ("letters", "Letters", "/hr/letters?opening=" ~ o.opening_id ~ "&with_sent=1"),
+                              ("settings", "Settings", "/hr/openings/" ~ o.opening_id ~ "/settings")) %}
+  <a href="{{ href }}"{% if tab == key %} aria-current="page"{% endif %}>{{ words }}</a>
+  {% endfor %}
+</nav>

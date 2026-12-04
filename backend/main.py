@@ -167,8 +167,8 @@ async def create_application(
 ) -> dict[str, Any]:
     """Create an application in RECEIVED state. The Reader is run separately."""
     school = session.get(School, school_id)
-    if school is None or not school.is_hiring_unit:
-        raise HTTPException(status_code=422, detail="unknown school, or not a hiring unit")
+    if school is None or not school.is_open:
+        raise HTTPException(status_code=422, detail="unknown school, not a hiring unit, or closed")
     if applied_designation not in DESIGNATIONS:
         raise HTTPException(status_code=422, detail=f"applied_designation must be one of {', '.join(DESIGNATIONS)}")
     if category is not None and category not in CATEGORIES:
@@ -177,8 +177,8 @@ async def create_application(
         raise HTTPException(status_code=422, detail=f"resume_source must be one of {', '.join(RESUME_SOURCES)}")
     if department_id is not None:
         department = session.get(Department, department_id)
-        if department is None or department.school_id != school_id:
-            raise HTTPException(status_code=422, detail="department does not belong to that school")
+        if department is None or department.school_id != school_id or department.closed_at is not None:
+            raise HTTPException(status_code=422, detail="department does not belong to that school, or is closed")
 
     try:
         digest, path = save_resume(resume.filename or "", await resume.read())

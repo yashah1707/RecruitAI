@@ -1,0 +1,312 @@
+{% extends "base.html" %}
+{% block title %}Interviews · {{ o.reference }} · RecruitAI{% endblock %}
+{% block back_href %}/hr/openings/{{ o.opening_id }}{% endblock %}{% block back_label %}{{ o.reference }}{% endblock %}
+{% block trail %}<a href="/hr/openings">Openings</a> › <a href="/hr/openings/{{ o.opening_id }}">{{ o.reference }}</a> › Interviews{% endblock %}
+{% set RESULT_TONE = {"SELECTED": "green", "WAITLISTED": "amber", "NOT_SELECTED": "red"} %}
+
+{# Redesigned with the user (2026-12-04, after testing M12-M15 found the page "overwhelming, confusing"): three parts
+   (the candidates, the merit list, the panel and its settings); candidates grouped by who acts next; a row opens on the
+   one form its next step needs, the others under "More"; one note explains how interviews work. #}
+
+
+{% macro form_title(name, r) %}{{ {"schedule": "Move the interview" if r.interview else "Arrange the interview",
+  "absent": "Mark absent", "result": "Change the result" if r.result else "Record the result",
+  "offer": "Change the offer" if r.offer else "Make the offer of appointment"}[name] }}{% endmacro %}
+
+{# One form of a candidate's row. `mine` is what a refused form left (its error and what was typed). A form behind its
+   own button (under the row's actions) has no heading: the button names it. #}
+{% macro row_form(name, r, mine, titled=True) %}
+{% set a, i = r.a, r.interview %}
+{% set v = mine.get("v", {}) if mine.get("form") == name else {} %}
+{% set failed = mine.get("form") == name %}
+<div class="row-form">
+{% if titled %}<h3>{{ form_title(name, r) }}</h3>{% endif %}
+{% if name == "schedule" %}
+  <form method="post" action="/hr/applications/{{ a.application_id }}/interview" class="stack">
+    {% if failed %}<p class="error" role="alert">Not arranged. {{ mine.error }}</p>{% endif %}
+    <div class="reserve">
+      <label>Date and time <input type="datetime-local" name="when" required value="{{ v.get('when') or (i.scheduled_at|as_input if i else '') }}"></label>
+      <label>Minutes it lasts <input type="number" name="minutes" min="5" max="240" step="5" required value="{{ v.get('minutes') or (i.duration_minutes if i else DEFAULT_LENGTH) }}"></label>
+      <label>Mode
+        <select name="mode" required>
+          {% for code, words in MODES.items() %}<option value="{{ code }}" {{ "selected" if (v.get("mode") or (i.mode if i else "IN_PERSON")) == code }}>{{ words }}</option>{% endfor %}
+        </select></label>
+    </div>
+    <label>Place, or the meeting link <input name="place" maxlength="300" required value="{{ v.get('place') or (i.place if i else '') }}"></label>
+    <div><button type="submit">{{ "Move the interview" if i else "Arrange the interview" }}</button></div>
+  </form>
+{% elif name == "result" %}
+  <form method="post" action="/hr/applications/{{ a.application_id }}/result" class="stack">
+    {% if failed %}<p class="error" role="alert">Not recorded. {{ mine.error }}</p>{% endif %}
+    <label>Result
+      <select name="result" required>
+        <option value="">Choose…</option>
+        {% for code in r.results %}<option value="{{ code }}" {{ "selected" if v.get("result") == code }}>{{ RESULTS[code] }}</option>{% endfor %}
+      </select>
+      {% if r.not_selectable and not (i and i.status == "ABSENT") %}<span class="hint">Selected is not offered: {{ r.not_selectable }}</span>{% endif %}</label>
+    <label>Reason <span class="hint">(optional; for the record, never sent{% if i and i.status == "ABSENT" %}; left empty, it reads "did not attend the interview"{% endif %})</span>
+      <input name="reason" maxlength="300" value="{{ v.get('reason', '') }}"></label>
+    <div><button type="submit">Record the result</button></div>
+  </form>
+{% elif name == "offer" %}
+  {% set ofr = r.offer %}
+  <form method="post" action="/hr/applications/{{ a.application_id }}/offer" class="stack">
+    {% if failed %}<p class="error" role="alert">Not recorded. {{ mine.error }}</p>{% endif %}
+    {% if ofr and r.offer_letter and r.offer_letter.status == "SENT" %}<p class="hint">The new letter says it replaces the one sent; the candidate can answer once it goes.</p>{% endif %}
+    <div class="reserve">
+      <label>Date of joining <input type="date" name="joining_date" required value="{{ v.get('joining_date') or (ofr.joining_date.isoformat() if ofr else '') }}"></label>
+      <label>Answer by <input type="date" name="answer_by" required value="{{ v.get('answer_by') or (ofr.answer_by.isoformat() if ofr else '') }}"></label>
+    </div>
+    <label>Pay <input name="pay_level" maxlength="120" value="{{ v.get('pay_level') or (ofr.pay_level if ofr else (o.pay_level or '')) }}" placeholder="For example: Academic Level 10, as per UGC"></label>
+    <label>Reporting to <input name="report_to" maxlength="300" required value="{{ v.get('report_to') or (ofr.report_to if ofr else '') }}" placeholder="For example: the Dean, MIT School of Computing, on the joining date at 10:00"></label>
+    {% set notes = v.get('notes') or (ofr.notes if ofr and ofr.notes else '') %}
+    <details class="lite"{% if notes %} open{% endif %}><summary>Anything more for the letter (optional)</summary>
+      <textarea name="notes" rows="3" maxlength="2000" aria-label="Anything more for the letter">{{ notes }}</textarea></details>
+    <div><button type="submit">{{ "Change the offer" if ofr else "Make the offer" }}</button></div>
+  </form>
+{% endif %}
+</div>
+{% endmacro %}
+
+{% macro candidate(r) %}
+{% set a, i, ofr = r.a, r.interview, r.offer %}
+{% set mine = refused if refused and refused.get("app") == a.application_id else {} %}
+<details class="cand" id="app-{{ a.application_id }}"{% if mine %} open{% endif %}>
+  <summary>
+    <span class="c-who">{{ ui.icon("chevron-down") }}<span><strong>{{ a.reference }}</strong> {{ r.name or "Name not known" }}</span></span>
+    <span data-label="Interview">{% if i %}{{ i.scheduled_at|ddmmyyyy }}<span class="sub">{{ MODES[i.mode] }}{% if i.status == "ABSENT" %} · absent{% endif %}</span>{% else %}<span class="hint">Not arranged</span>{% endif %}</span>
+    <span data-label="Answer">{% if i and i.status == "SCHEDULED" and i.candidate_reply %}{{ ui.badge("Will attend", "green", i.reply_note) if i.candidate_reply == "ATTENDING" else ui.badge("Cannot attend", "amber", i.reply_note) }}{% else %}<span class="hint">None yet</span>{% endif %}</span>
+    <span data-label="Marks">{% if r.average is not none %}{{ "%g"|format(r.average) }} / {{ MAX_TOTAL }}{% else %}<span class="hint">None yet</span>{% endif %}</span>
+    <span data-label="Result">{% if r.result %}{{ ui.badge(RESULTS[r.result.result], RESULT_TONE[r.result.result]) }}{% else %}<span class="hint">Not yet</span>{% endif %}</span>
+    <span class="c-next" data-label="Next">{{ ui.badge(r.next[0], r.next[1]) }}</span>
+  </summary>
+  <div class="cand-body">
+  <div class="row-grid">
+    {# Where it stands: one status line, then the letters and the marks, one short line each. #}
+    <div class="row-state">
+      {% if i and i.status == "SCHEDULED" and i.candidate_reply == "DECLINED" %}<p class="error">The candidate cannot attend{% if i.reply_note %}: {{ i.reply_note.rstrip(".") }}{% endif %}.</p>
+      {% elif i and i.status == "SCHEDULED" and i.reply_note %}<p>The candidate's note: {{ i.reply_note }}</p>{% endif %}
+      {% if i and i.status == "ABSENT" and not r.result %}<p>Did not attend.</p>{% endif %}
+      {% if ofr and ofr.reply %}
+      <p>{% if ofr.reply == "ACCEPTED" %}{{ ui.badge("Offer accepted", "green") }}{% else %}{{ ui.badge("Offer declined", "red") }}{% endif %}
+        {{ (ofr.replied_at|ddmmyyyy).split(" ")[0] }}{% if ofr.reply_note %}: {{ ofr.reply_note }}{% endif %}{% if ofr.reply == "DECLINED" %}. The post is free again.{% endif %}</p>
+      {% elif ofr and a.status == "SELECTED" %}
+      {% if r.offer_letter and r.offer_letter.status == "SENT" %}<p>Offer sent {{ (r.offer_letter.sent_at|ddmmyyyy).split(" ")[0] }}; answer due by {{ ofr.answer_by.strftime("%d-%m-%Y") }}.</p>
+      {% else %}<p>Offer recorded; the candidate can answer once its letter is sent{% if not (r.letter and r.letter.status == "SENT") %}, after the result letter{% endif %}.</p>{% endif %}
+      {% endif %}
+      <ul class="row-facts">
+        {% for title, d in r.letters %}
+        {% set waiting = d.status in ("DRAFT", "APPROVED") %}
+        <li><span class="l-title">{{ title }}</span>
+          {% if d.status == "SENT" %}{{ ui.badge("Sent " ~ (d.sent_at|ddmmyyyy).split(" ")[0] ~ (" (test copy)" if d.redirected else ""), "green") }}
+          {% elif d.status == "APPROVED" %}{{ ui.badge("Approved, not yet sent", "amber") }}
+          {% else %}{{ ui.badge("Draft", "purple") }}{% endif %}
+          <a class="{{ 'button sm' if waiting and can_approve else '' }}" href="/hr/letters/{{ d.draft_id }}?back=/hr/openings/{{ o.opening_id }}/interviews%23app-{{ a.application_id }}">{{ "Read and approve" if waiting and can_approve else "Read" }}</a></li>
+        {% endfor %}
+        {% if i and i.marks %}
+        <li><details class="see"><summary>Marks {{ "%g"|format(r.average) }} / {{ MAX_TOTAL }}, from {{ i.marks|length }} of {{ members|length }} panel member(s) · <span class="link">See the marks</span></summary>
+          <table class="table cards">
+            <thead><tr><th>Member</th>{% for key, words, most in CRITERIA %}<th>{{ words }} ({{ most }})</th>{% endfor %}<th>Total</th><th>Comments</th></tr></thead>
+            <tbody>
+              {% for m in i.marks %}
+              <tr><td class="head" data-label="Member">{{ m.user.name }}</td>{% for key, words, most in CRITERIA %}<td data-label="{{ words }} ({{ most }})">{{ m.scores.get(key, "") }}</td>{% endfor %}
+                <td data-label="Total"><strong>{{ m.total }}</strong></td><td class="prewrap" data-label="Comments">{{ m.comments or "" }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table></details></li>
+        {% endif %}
+        {% if r.result and r.result.reason %}<li>Reason recorded (not sent): {{ r.result.reason }}</li>{% endif %}
+      </ul>
+    </div>
+    {# What to do: said once, with the way to the application. #}
+    <div class="row-side">
+      {% if r.group == "you" %}<p><strong>To do:</strong> {{ r.next[0] }}</p>
+      {% elif r.group == "others" %}<p>Nothing to do now: {{ r.next[0]|lower }}.</p>
+      {% else %}<p>Nothing more to do.</p>{% endif %}
+      {% if i %}<p class="hint">{{ i.place }} · {{ i.duration_minutes }} min</p>{% endif %}
+      <a href="/hr/applications/{{ a.application_id }}">Open the application</a>
+    </div>
+  </div>
+
+  {% for name in r.primary %}{{ row_form(name, r, mine) }}{% endfor %}
+
+  {% if r.more %}
+  <div class="row-acts">
+    {% for name in r.more %}
+    {% if name == "absent" %}
+    <form method="post" action="/hr/applications/{{ a.application_id }}/interview/absent">
+      <button type="submit" class="secondary sm" {{ ui.confirm("The candidate is recorded as not having attended. They leave the merit list until you arrange the interview again or record Not selected.", "Mark absent?", "Mark absent") }}>Mark absent</button>
+    </form>
+    {% else %}
+    <details class="act"{% if mine.get("form") == name %} open{% endif %}><summary>{{ form_title(name, r) }}…</summary>{{ row_form(name, r, mine, titled=False) }}</details>
+    {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+  </div>
+</details>
+{% endmacro %}
+
+{% block content %}
+{% with tab = "interviews" %}{% include "_opening_head.html" %}{% endwith %}
+{% call ui.about("How interviews work") %}
+  <p><strong>Candidates</strong> lists everyone short-listed, grouped by who acts next. Click a row: it opens on the one
+  thing to do now; anything else it allows is a small button that opens its form.</p>
+  <p>Arranging or moving an interview drafts an invitation; recording a result drafts the result letter; making an offer
+  drafts the offer letter. Each waits on the row (and on the Letters page) for you to read and approve. The result letter
+  goes before the offer letter.</p>
+  <p>Each panel member sees this opening's short-listed candidates and, once an interview has begun, enters their own
+  marks out of {{ MAX_TOTAL }}:
+  {% for key, words, most in CRITERIA %}{{ words|lower }} ({{ most }}){{ ", " if not loop.last else "." }}{% endfor %}
+  The <strong>Merit list</strong> orders candidates by the average of the members' marks. The result is recorded by an
+  account that may approve, not by the panel; once it is recorded, the panel no longer sees that candidate. Marks and
+  comments are never sent to a candidate.</p>
+{% endcall %}
+
+{{ ui.tabs([("candidates", "Candidates (" ~ rows|length ~ ")"), ("merit", "Merit list"), ("settings", "Panel and settings")], "Parts of the interviews") }}
+
+{# --- the candidates --------------------------------------------------------------------------------------------- #}
+<section id="candidates" role="tabpanel" aria-labelledby="tab-candidates" tabindex="-1">
+{% set waiting = rows|selectattr("can_schedule")|selectattr("interview", "none")|list + rows|selectattr("can_schedule")|selectattr("interview")|selectattr("interview.status", "equalto", "ABSENT")|list %}
+{% set many = refused if refused and refused.get("form") == "many" else {} %}
+{% if not members %}<p class="warning">No one is on the interview panel yet, so no interviewer sees these candidates. Add them under <a href="#panel">Panel and settings</a>.</p>{% endif %}
+
+{% if can_edit and (waiting or many) %}
+{% set mv = many.get("v", {}) %}
+<details class="panel fold many" id="many"{% if many %} open{% endif %}>
+  <summary><span>Arrange several interviews at once</span> <span class="hint">{{ waiting|length }} waiting for an interview</span></summary>
+  <form method="post" action="/hr/openings/{{ o.opening_id }}/interviews/schedule-many" class="stack">
+    {% if many %}<p class="error" role="alert">None arranged. {{ many.error }}</p>{% endif %}
+    <fieldset>
+      <legend>Candidates <span class="hint">(in this order; each gets the next slot)</span></legend>
+      {% for r in waiting %}
+      <label class="choice"><input type="checkbox" name="application_id" value="{{ r.a.application_id }}" {{ "checked" if not many or r.a.application_id in mv.get("ids", []) }}>
+        {{ r.a.reference }} · {{ r.name or "Name not known" }}{% if r.interview %} <span class="hint">(absent before)</span>{% endif %}</label>
+      {% endfor %}
+    </fieldset>
+    <div class="reserve">
+      <label>First interview at <input type="datetime-local" name="start" required value="{{ mv.get('start', '') }}"></label>
+      <label>Minutes each <input type="number" name="minutes" min="5" max="240" step="5" required value="{{ mv.get('minutes', '30') }}"></label>
+      <label>Mode
+        <select name="mode" required>{% for code, words in MODES.items() %}<option value="{{ code }}" {{ "selected" if mv.get("mode", "IN_PERSON") == code }}>{{ words }}</option>{% endfor %}</select></label>
+    </div>
+    <label>Place, or the meeting link <input name="place" maxlength="300" required value="{{ mv.get('place', '') }}"></label>
+    <button type="submit">Arrange the ticked interviews</button>
+  </form>
+</details>
+{% endif %}
+
+{% if not rows %}
+{% call ui.empty("No candidate of this opening has been short-listed yet.", "users") %}
+  <p>A candidate appears here once HR has recorded a decision to short-list.</p>
+{% endcall %}
+{% else %}
+{% for key, title in [("you", "Needs you"), ("others", "Waiting on someone else"), ("done", "Done")] %}
+{% set group = rows|selectattr("group", "equalto", key)|list %}
+{% if group %}
+{% if key == "done" %}
+<details class="cand-group" id="group-done">
+  <summary><h2 class="section-head">{{ title }} ({{ group|length }})</h2></summary>
+  {% for r in group %}{{ candidate(r) }}{% endfor %}
+</details>
+{% else %}
+<h2 class="section-head" id="group-{{ key }}">{{ title }} ({{ group|length }})</h2>
+{% if loop.first or key == "you" %}<div class="cand-head" aria-hidden="true"><span>Candidate</span><span>Interview</span><span>Answer</span><span>Marks</span><span>Result</span><span>Next step</span></div>{% endif %}
+{% for r in group %}{{ candidate(r) }}{% endfor %}
+{% endif %}
+{% endif %}
+{% endfor %}
+{% endif %}
+</section>
+
+{# --- the merit list -------------------------------------------------------------------------------------------- #}
+<section id="merit" role="tabpanel" aria-labelledby="tab-merit" tabindex="-1">
+<section class="panel">
+  <div class="card-head"><h2>Merit list</h2>
+    {% if merit %}<a class="button secondary sm" href="/hr/openings/{{ o.opening_id }}/merit">{{ ui.icon("print") }} For the Selection Committee: print, PDF or Excel</a>{% endif %}
+    {% if posts %}<p class="hint">{{ posts.selected }} of {{ posts.posts }} post(s) filled{% for c, n, f in posts.reserved %}{{ "; reserved: " if loop.first else ", " }}{{ c }} {{ f }} of {{ n }}{% endfor %}</p>{% endif %}</div>
+  {% if merit %}
+  <table class="table cards">
+    <thead><tr><th>Rank</th><th>Candidate</th><th>Average marks</th><th>Marked by</th><th>From the form</th><th>Result</th></tr></thead>
+    <tbody>
+      {% for r in merit %}
+      <tr>
+        <td class="head" data-label="Rank"><strong>{{ r.rank }}</strong></td>
+        <td data-label="Candidate"><a class="ref" href="#app-{{ r.a.application_id }}">{{ r.a.reference }}</a> {{ r.name or "" }}</td>
+        <td data-label="Average marks">{{ "%g"|format(r.average) }} / {{ MAX_TOTAL }}</td>
+        <td data-label="Marked by">{{ r.marked }} of {{ members|length }} panel member(s)</td>
+        <td data-label="From the form">{% if r.differences %}<a href="/hr/applications/{{ r.a.application_id }}#differences">{{ ui.badge(r.differences ~ " difference" ~ ("s" if r.differences > 1 else "") ~ " from the form", "amber") }}</a>{% else %}<span class="hint">No difference</span>{% endif %}</td>
+        <td data-label="Result">{% if r.result %}{{ ui.badge(RESULTS[r.result.result], RESULT_TONE[r.result.result]) }}{% else %}<span class="hint">Not yet</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="hint">Highest average first; equal averages share a rank. Absent and unmarked candidates are not on it.</p>
+  {% else %}
+  <p class="hint">No candidate has marks yet.</p>
+  {% endif %}
+</section>
+</section>
+
+{# --- the panel and what it sees ------------------------------------------------------------------------------------ #}
+<section id="settings" role="tabpanel" aria-labelledby="tab-settings" tabindex="-1">
+<section class="panel" id="panel">
+  <div class="card-head"><h2>The panel</h2>
+  {% if can_edit and members %}
+  <form method="post" action="/hr/openings/{{ o.opening_id }}/panel/email" class="inline">
+    <button type="submit" class="secondary sm" {{ ui.confirm(("Test mode: each schedule goes to " ~ redirect_to ~ ", not to the panel member. " if redirect_to else "") ~ "Each member of this panel is emailed the list of their interviews still to come, in every opening they sit on: times, places and candidates' references and names.", "Email the panel their schedule?", "Send", tone="plain") }}>{{ ui.icon("mail") }} Email the panel their schedule</button>
+  </form>
+  {% endif %}</div>
+  {% if members %}
+  <ul class="chips">
+    {% for m in members %}
+    <li class="chip">
+      {% if can_edit %}
+      <form method="post" action="/hr/openings/{{ o.opening_id }}/panel/{{ m.user_id }}/remove">
+        <span>{{ m.user.name }}{% if not m.user.is_active %} (account closed){% endif %}</span>
+        <button type="submit" class="x" aria-label="Remove {{ m.user.name }} from the panel" title="Remove" {{ ui.confirm(m.user.name ~ " will no longer see this opening's candidates.", "Remove from the panel?", "Remove") }}>{{ ui.icon("x") }}</button>
+      </form>
+      {% else %}<span>{{ m.user.name }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="hint">No one yet. Until someone is added, no interviewer sees this opening's candidates.</p>
+  {% endif %}
+  {% if can_edit %}
+  {% if candidates %}
+  <form method="post" action="/hr/openings/{{ o.opening_id }}/panel" class="inline">
+    <select name="user_id" aria-label="Interviewer to add" required>
+      <option value="">Choose an interviewer…</option>
+      {% for u in candidates %}<option value="{{ u.user_id }}">{{ u.name }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="secondary sm">{{ ui.icon("plus") }} Add to the panel</button>
+  </form>
+  {% else %}
+  <p class="hint">Every interviewer account is on this panel already{% if not members %}, or there is none: the university administrator creates them on the Accounts page{% endif %}.</p>
+  {% endif %}
+  {% endif %}
+</section>
+
+<section class="panel" id="panel-view">
+  <div class="card-head"><h2>What this panel sees</h2> {{ ui.badge("Set for this opening", "purple") if o.panel_view else ui.badge("The university's setting", "") }}</div>
+  <p class="hint">Of a candidate's record: {% for e, f, words, _ in panel_parts %}{% if panel_show[e ~ "." ~ f] %}{{ words|lower }}{{ "; " }}{% endif %}{% endfor %}
+    nothing else.</p>
+  {% if manages %}
+  {% call ui.collapsible("Change it for this opening") %}
+  <form method="post" action="/admin/openings/{{ o.opening_id }}/panel-view" class="stack">
+    <label class="choice"><input type="radio" name="own" value="no" {{ "checked" if not o.panel_view }}> Use the university's setting
+      (<a href="/admin/views">What the interview panel sees</a>)</label>
+    <label class="choice"><input type="radio" name="own" value="yes" {{ "checked" if o.panel_view }}> Set it for this opening only:</label>
+    <fieldset>
+      {% for e, f, words, _ in panel_parts %}
+      <label class="choice"><input type="checkbox" name="shown" value="{{ e }}.{{ f }}" {{ "checked" if panel_show[e ~ "." ~ f] }}> {{ words }}</label>
+      {% endfor %}
+    </fieldset>
+    <button type="submit">Save</button>
+  </form>
+  {% endcall %}
+  {% endif %}
+</section>
+</section>
+{% endblock %}

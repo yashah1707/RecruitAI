@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Reports · RecruitAI{% endblock %}
+{% block back_href %}/{% endblock %}{% block back_label %}Home{% endblock %}
+{% block content %}
+{% call ui.page_head("Reports", ("Across the university" if university else "Over the openings you may see") ~ ". As on " ~ (today|ddmmyyyy).split(" ")[0] ~ ". Counts only: no candidate is named and nothing is ranked.") %}
+  <button type="button" class="secondary" data-print hidden>{{ ui.icon("print") }} Print or save as PDF</button>
+{% endcall %}
+
+{% include "_counts.html" %}
+
+<h2>Reserved posts</h2>
+<section class="panel">
+  <p class="hint">Openings that state their posts. A selected candidate holds a post unless they declined; PwD is counted within the other categories.</p>
+  {% if reservation %}
+  <div class="wide"><table class="table cards">
+    <thead><tr><th>Opening</th><th>Category</th><th class="num">Posts</th><th class="num">Selected</th><th>Filled?</th></tr></thead>
+    <tbody>
+      {% for r in reservation %}{% for line in r.lines %}
+      <tr>
+        {% if loop.first %}<td class="head" rowspan="{{ r.lines|length }}" data-label="Opening"><a href="/hr/openings/{{ r.o.opening_id }}">{{ r.o.reference }}</a>
+          <span class="sub">{{ DESIGNATIONS.get(r.o.designation, "") }}, {{ r.o.school.name }}</span>
+          <span class="sub">{{ r.selected }} of {{ r.posts }} post(s) filled</span></td>{% endif %}
+        <td data-label="Category">{{ line.category }}</td>
+        <td class="num" data-label="Posts">{{ line.reserved }}</td>
+        <td class="num" data-label="Selected">{{ line.selected }}</td>
+        <td data-label="Filled?">{% if line.selected >= line.reserved %}{{ ui.badge("Filled", "green") }}{% else %}{{ ui.badge((line.reserved - line.selected) ~ " still open", "amber") }}{% endif %}</td>
+      </tr>
+      {% endfor %}{% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p>No opening states its number of posts yet.</p>{% endif %}
+</section>
+
+<h2>How long each stage takes</h2>
+<section class="panel">
+  <p class="hint">Average days, counting only the candidates who have reached each stage. "Interview" is the first date it was
+    arranged for.</p>
+  {% if timing.openings %}
+  <div class="wide"><table class="table cards">
+    <thead><tr><th>Opening</th>{% for key, words in STAGES %}<th class="num">{{ words }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for r in timing.openings %}
+      <tr><td class="head" data-label="Opening"><a href="/hr/openings/{{ r.o.opening_id }}">{{ r.o.reference }}</a>
+          <span class="sub">{{ DESIGNATIONS.get(r.o.designation, "") }}</span></td>
+        {% for key, words in STAGES %}<td class="num" data-label="{{ words }}">{% if r[key] is not none %}{{ "%g"|format(r[key]) }} <span class="sub">({{ r.counted[key] }})</span>{% else %}—{% endif %}</td>{% endfor %}</tr>
+      {% endfor %}
+      <tr class="total"><td class="head" data-label="Opening"><strong>All openings</strong></td>
+        {% for key, words in STAGES %}<td class="num" data-label="{{ words }}"><strong>{% if timing.overall[key] is not none %}{{ "%g"|format(timing.overall[key]) }}{% else %}—{% endif %}</strong></td>{% endfor %}</tr>
+    </tbody>
+  </table></div>
+  <p class="hint">The number in brackets is how many candidates each average is taken over.</p>
+  {% else %}<p>No candidate has passed a stage yet.</p>{% endif %}
+</section>
+{% endblock %}

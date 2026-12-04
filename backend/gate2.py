@@ -23,7 +23,8 @@ ACTOR = gate1.ACTOR  # no logins until Phase 9
 AWAITING_HR: frozenset[str] = frozenset(
     {states.SHORTLISTED, states.RE_CATEGORISED, states.NOT_ELIGIBLE, states.MANUAL_REVIEW}
 )
-DECIDED: frozenset[str] = frozenset({states.HR_APPROVED, states.CONTACTED, states.INTERVIEW_SCHEDULED})
+DECIDED: frozenset[str] = frozenset({states.HR_APPROVED, states.CONTACTED, states.INTERVIEW_SCHEDULED,
+                                     states.SELECTED, states.WAITLISTED, states.NOT_SELECTED})
 # What HR may decide. A lower post is still a short-listing, for that post.
 FINAL_OUTCOMES: tuple[str, ...] = ("SHORTLISTED", "NOT_ELIGIBLE")
 DESIGNATIONS: tuple[str, ...] = ("ASSISTANT_PROFESSOR", "ASSOCIATE_PROFESSOR", "PROFESSOR", "SENIOR_PROFESSOR")
@@ -125,6 +126,9 @@ def return_for_reassessment(session: Session, application: Application, actor: s
     _record(session, application, "RETURNED", None, None, None, actor)
     states.transition(session, application, states.EXTRACTED, actor, note="gate2: returned for re-assessment")
     session.flush()
+    from backend.assessor_service import assess_when_ready
+
+    assess_when_ready(session, application)
 
 
 def out_of_date(session: Session, opening, today=None) -> list[Application]:
@@ -189,6 +193,9 @@ def reopen_decision(session: Session, application: Application, reason: str, act
         draft.status = "DISCARDED"
     states.transition(session, application, states.EXTRACTED, actor, note="gate2: decision reopened with a recorded reason")
     session.flush()
+    from backend.assessor_service import assess_when_ready
+
+    assess_when_ready(session, application)
 
 
 def fields_that_would_settle(evaluation) -> list[str]:

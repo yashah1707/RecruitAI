@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Inbox · RecruitAI{% endblock %}
+{% block back_href %}/{% endblock %}{% block back_label %}Home{% endblock %}
 {% set KIND = {"APPLICATION": ("Application", "purple"), "JOB_OPENING": ("Opening announcement", "amber"), "OTHER": ("Other", "")} %}
 {% macro when(value) %}{% set t = (value|ddmmyyyy).split(" ") %}{{ t[0] }} <span class="time">{{ t[1] if t|length > 1 }}</span>{% endmacro %}
 {% block content %}
@@ -12,8 +13,7 @@
   {% endif %}
 {% endcall %}
 {% if configured %}
-<p class="hint">Looks at the last 30 days of <strong>{{ mailbox }}</strong>. Nothing in the mailbox is changed, and no
-    language model is used. A resume that arrives is queued for reading like any other.</p>
+<div class="hint">Looks at the last 30 days of <strong>{{ mailbox }}</strong> and changes nothing there. <details class="hint-more"><summary>More</summary> No language model is used. A resume that arrives is queued for reading like any other.</details></div>
 {% else %}
 {% call ui.alert("warning", "No mailbox is configured, so applications sent by email are not picked up.") %}
   <span class="hint">For whoever runs the system: set IMAP_HOST, IMAP_USER and IMAP_PASSWORD in <code>.env</code> and restart.</span>

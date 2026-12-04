@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Interview panel's view · RecruitAI{% endblock %}
+{% block back_href %}/admin/users{% endblock %}{% block back_label %}Accounts{% endblock %}
 {% block trail %}<a href="/admin/users">Accounts</a> › What the interview panel sees{% endblock %}
 {% block content %}
 {% call ui.page_head("What the interview panel sees", "The parts of a short-listed candidate's record an interviewer account is shown.") %}
@@ -9,8 +10,7 @@
   An interviewer account sees only candidates HR has short-listed, in the schools it is granted, and only the parts of the
   record ticked here. The candidate's name, the post and the school are always shown.
 {% endcall %}
-<p class="hint">Whether the panel sees contact details and reserved-category status is the university's decision. Until it is taken
-  they are withheld, with the two things that would give them away: the resume file and the assessment's working.</p>
+<div class="hint">Contact details and reserved category stay hidden from the panel until the university decides otherwise. <details class="hint-more"><summary>More</summary> So do the two things that would give them away: the resume file and the assessment's working.</details></div>
 <form method="post" action="/admin/views" class="stack">
   <div class="settings">
   {% for entity, field, label, default in parts %}

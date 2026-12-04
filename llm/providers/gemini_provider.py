@@ -644,8 +644,16 @@ class GeminiProvider:
                 ),
             )
         except Exception as exc:
-            logger.warning("gemini_draft_text_failed kind=%s", type(exc).__name__)
-            raise ExtractionFailure("the model could not write the text", kind="api_unavailable") from exc
+            # Google's code and status word only (e.g. 503 UNAVAILABLE): never the text sent or Google's message.
+            logger.warning("gemini_draft_text_failed kind=%s code=%s status=%s", type(exc).__name__, _error_code(exc),
+                           getattr(exc, "status", None))
+            if _is_rate_limit_error(exc):
+                kind = "quota"
+            elif _is_non_retryable(exc):
+                kind = "bad_config"
+            else:
+                kind = "api_unavailable"
+            raise ExtractionFailure(f"the model could not write the text (code {_error_code(exc)})", kind=kind) from exc
         return response.text or ""
 
     def extract_fields(self, resume_text: str) -> ExtractionResult:

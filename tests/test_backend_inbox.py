@@ -13,7 +13,7 @@ from email.message import EmailMessage
 import pytest
 from sqlalchemy import select
 
-from backend import inbox, intake, jobs, settings, states
+from backend import inbox, intake, settings, states
 from backend.models import Application, Candidate, InboxMessage, Job, JobOpening
 from tests.test_backend_foundation import _docx, client, engine, session  # noqa: F401
 from tests.test_backend_intake import _opening, _storage  # noqa: F401
@@ -400,7 +400,7 @@ def test_a_resume_with_dated_teaching_posts_and_no_stated_total_is_not_sent_to_a
     undated = read([ExperienceEntry(designation="Assistant Professor", institution="Placeholder College", kind="TEACHING")])
     assert undated.extracted.review_reasons == ["teaching_years_raw:missing_required"]  # nothing to count from: still asked
     industry_only = read([ExperienceEntry(designation="Engineer", institution="Placeholder Ltd", kind="INDUSTRY", start="2020")])
-    assert industry_only.extracted.review_reasons == ["teaching_years_raw:missing_required"]
+    assert industry_only.extracted.review_reasons == []  # no teaching post at all: counted as 0, not asked (2026-11-30)
 
 
 def test_the_application_page_shows_teaching_counted_from_the_dated_posts(client, engine, tmp_path):
@@ -512,7 +512,7 @@ def test_a_held_resume_that_is_already_in_the_system_is_pointed_out_before_it_is
 
 
 def test_a_reply_quoting_an_application_reference_is_attached_to_that_application_not_filed_as_a_new_one(session):
-    """Our own letters quote the reference and invite a reply with supporting documents."""
+    """Our own letters quote the reference, and a candidate may reply to one."""
     o = _opening(session)
     original = _take(session, _mail(subject=o.reference))
     a = session.get(Application, original.application_id)

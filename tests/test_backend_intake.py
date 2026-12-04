@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend import assessor_service
 from backend import intake, jobs, states
 from backend.models import Application, Candidate, CandidatePersonalDetails, Department, Job, JobOpening, RecruitmentDrive
 from llm.interface import ExtractionFailure
@@ -31,9 +32,20 @@ def _storage(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "STORAGE_DIR", tmp_path / "resumes")
 
 
-def _opening(session, **kw) -> JobOpening:
+def _department(session, school_id: str, name: str) -> int:
+    """The department of that name, added the way the administrator adds one if it is not there yet."""
+    from backend import schools
+    from backend.models import School
+
+    found = session.scalar(select(Department).where(Department.school_id == school_id, Department.name == name))
+    return (found or schools.add_department(session, session.get(School, school_id), name)).department_id
+
+
+def _opening(session, department_name: str | None = None, **kw) -> JobOpening:
     fields = dict(school_id="SCH-008", designation="ASSISTANT_PROFESSOR", discipline_group="ENGINEERING_TECHNOLOGY")
     fields.update(kw)
+    if department_name:
+        fields["department_id"] = _department(session, fields["school_id"], department_name)
     opening = intake.create_opening(session, **fields)
     session.commit()
     return opening
@@ -47,10 +59,31 @@ def _form(**kw) -> intake.ApplicantForm:
     return intake.ApplicantForm(**fields)
 
 
+# What a complete application on the university's form states about education, NET and posts (backend.form_details).
+FORM_DETAILS = {"ug_degree": "B.Sc.", "ug_subject": "Physics", "ug_institution": "Synthetic College", "ug_year": "2011",
+                "ug_marks_kind": "PERCENT", "ug_marks": "71.2", "pg_degree": "M.Sc.", "pg_subject": "Physics",
+                "pg_institution": "Synthetic University", "pg_year": "2013", "pg_marks_kind": "PERCENT", "pg_marks": "68.4",
+                "phd_status": "NONE", "net_cleared": "yes", "net_exam": "NET", "net_subject": "Physical Sciences",
+                "net_year": "2016"}
+
+
+# Made-up files for the documents the form asks for (backend.documents): a tiny PNG photo and one-page PDFs.
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+PDF = b"%PDF-1.4\n% made-up certificate\n%%EOF\n"
+
+
+def _files(resume, **documents) -> list:
+    """The resume, and the documents a complete application on the default _data() needs: photo, UG, PG, the NET
+    certificate (NET is cleared) and the category certificate (OBC-NCL). Pass doc_x=None to leave one out."""
+    docs = {"doc_photo": ("photo.png", PNG, "image/png"), "doc_ug": ("ug.pdf", PDF, "application/pdf"),
+            "doc_pg": ("pg.pdf", PDF, "application/pdf"), "doc_net": ("net.pdf", PDF, "application/pdf"),
+            "doc_category": ("category.pdf", PDF, "application/pdf"), **documents}
+    return [("resume", resume)] + [(field, value) for field, value in docs.items() if value is not None]
+
 def _data(**kw) -> dict:
     d = {"full_name": "Sample Exampleton", "email": "sample.exampleton@example.org", "phone": "+91 98765 00000",
          "state": "Maharashtra", "category": "OBC-NCL", "differently_abled": "no", "study_leave_taken": "no",
-         "declaration": "yes"}
+         "declaration": "yes", "privacy": "yes", **FORM_DETAILS}
     d.update(kw)
     return {k: v for k, v in d.items() if v is not None}
 
@@ -59,7 +92,7 @@ def _data(**kw) -> dict:
 
 
 def test_an_opening_records_the_rule_set_hr_chose(session):
-    o = _opening(session, department_name="  Department of   Computer Engineering ", title="Data Science",
+    o = _opening(session, department_name="Department of Computer Engineering", title="Data Science",
                  closing_date=date(2026, 12, 31), advertisement_ref="MIT-ADT/HR/2026/014", advertisement_date=date(2026, 10, 1))
     assert o.reference == f"OPN-{o.opening_id:05d}" and o.status == "OPEN"
     assert o.discipline_group == "ENGINEERING_TECHNOLOGY"
@@ -67,12 +100,31 @@ def test_an_opening_records_the_rule_set_hr_chose(session):
     assert o.drive.advertisement_ref == "MIT-ADT/HR/2026/014" and o.drive.advertisement_date == date(2026, 10, 1)
 
 
-def test_a_department_and_a_drive_are_reused_not_duplicated(session):
+def test_a_drive_is_reused_not_duplicated(session):
     a = _opening(session, department_name="Computer Engineering", advertisement_ref="AD-1")
-    b = _opening(session, department_name="computer engineering", advertisement_ref="AD-1")
+    b = _opening(session, department_name="Computer Engineering", advertisement_ref="AD-1")
     assert a.department_id == b.department_id and a.drive_id == b.drive_id
     assert len(session.scalars(select(Department)).all()) == 1
     assert len(session.scalars(select(RecruitmentDrive)).all()) == 1
+
+
+def test_an_opening_takes_only_an_open_department_of_its_own_school_and_never_makes_one(session):
+    from backend import schools
+    from backend.models import School
+
+    other_school = _department(session, "SCH-013", "English")
+    with pytest.raises(intake.IntakeError) as exc:
+        _opening(session, department_id=other_school)
+    assert "department_id" in exc.value.errors
+    closed = _department(session, "SCH-008", "Old Department")
+    schools.close_department(session, session.get(Department, closed))
+    with pytest.raises(intake.IntakeError) as exc:
+        _opening(session, department_id=closed)
+    assert "department_id" in exc.value.errors
+    with pytest.raises(intake.IntakeError):
+        _opening(session, department_id=99999)
+    assert len(session.scalars(select(Department)).all()) == 2  # nothing made by an opening
+    assert session.get(School, "SCH-008").is_open
 
 
 @pytest.mark.parametrize(
@@ -167,9 +219,10 @@ def test_the_same_email_cannot_apply_twice_to_one_opening(session):
     o = _opening(session)
     first = intake.submit_application(session, o, _form(), "cv.docx", _docx())
     session.commit()
-    with pytest.raises(intake.IntakeError) as exc:
+    with pytest.raises(intake.AlreadyApplied) as exc:
         intake.submit_application(session, o, _form(email="Sample.Exampleton@Example.org"), "cv2.docx", _docx())
-    assert first.reference in exc.value.errors["email"]
+    assert exc.value.application.application_id == first.application_id
+    assert "already been received" in exc.value.errors["email"] and first.reference not in exc.value.errors["email"]
 
 
 def test_the_same_person_applying_to_two_openings_is_one_candidate(session):
@@ -220,7 +273,8 @@ def _queued(session):
 
 def test_running_the_queue_reads_the_application(session):
     a, job = _queued(session)
-    ran = jobs.run_due_jobs(session, FakeProvider(script=[_clean_result()]), None, now=NOW + timedelta(days=1))
+    with assessor_service.held():  # assessed below, on the test's own day
+        ran = jobs.run_due_jobs(session, FakeProvider(script=[_clean_result()]), None, now=NOW + timedelta(days=1))
     assert [j.job_id for j in ran] == [job.job_id]
     assert (job.status, job.attempts, a.status) == (jobs.DONE, 1, states.EXTRACTED)
     assert job.note == "application is EXTRACTED" and job.finished_at is not None
@@ -253,7 +307,8 @@ def test_an_unavailable_model_reschedules_the_job_and_keeps_the_application_wait
     assert jobs._aware(job.run_after) == NOW + wait and kind in job.note
 
     # and it is picked up again once the wait has passed
-    jobs.run_due_jobs(session, FakeProvider(script=[_clean_result()]), None, now=NOW + wait + timedelta(seconds=1))
+    with assessor_service.held():  # assessed below, on the test's own day
+        jobs.run_due_jobs(session, FakeProvider(script=[_clean_result()]), None, now=NOW + wait + timedelta(seconds=1))
     assert (job.status, job.attempts, a.status) == (jobs.DONE, 2, states.EXTRACTED)
 
 
@@ -302,11 +357,11 @@ def test_a_job_for_an_application_already_read_does_nothing(session):
 
 def _create_opening_via_page(client, **kw) -> int:
     data = {"school_id": "SCH-008", "designation": "ASSISTANT_PROFESSOR", "discipline_group": "ENGINEERING_TECHNOLOGY",
-            "department_name": "Computer Engineering", "title": "Data Science", "closing_date": "2030-12-31"}
+            "title": "Data Science", "closing_date": "2030-12-31"}
     data.update(kw)
     r = client.post("/hr/openings", data=data, follow_redirects=False)
     assert r.status_code == 303, r.text[:300]
-    return int(r.headers["location"].split("/hr/openings/")[1].split("?")[0])
+    return int(r.headers["location"].split("/hr/openings/")[1].split("?")[0].split("/")[0])  # lands on its Settings
 
 
 def test_hr_creates_an_opening_and_an_applicant_applies_through_the_pages(client, engine):
@@ -320,7 +375,7 @@ def test_hr_creates_an_opening_and_an_applicant_applies_through_the_pages(client
     for needle in ("Full name", "Category", "study leave", "Resume (PDF or DOCX", "MIT School of Computing"):
         assert needle in form
 
-    done = client.post(f"/apply/{opening_id}", data=_data(), files={"resume": ("cv.docx", _docx(), DOCX)})
+    done = client.post(f"/apply/{opening_id}", data=_data(), files=_files(("cv.docx", _docx(), DOCX)))
     assert done.history[0].status_code == 303 and "Application received" in done.text and "APP-000001" in done.text
 
     home = client.get("/hr/openings").text
@@ -328,12 +383,12 @@ def test_hr_creates_an_opening_and_an_applicant_applies_through_the_pages(client
 
     detail = client.get(f"/hr/openings/{opening_id}").text
     assert "Sample Exampleton" in detail and "Received, waiting to be read" in detail and "OBC-NCL" in detail
-    assert "AICTE: Engineering / Technology" in detail
+    assert "AICTE: Engineering / Technology" in client.get(f"/hr/openings/{opening_id}/settings").text  # its details
 
 
 def test_form_errors_come_back_on_the_form_with_the_answers_kept(client, engine):
     opening_id = _create_opening_via_page(client)
-    r = client.post(f"/apply/{opening_id}", data=_data(email="nope", state=""), files={"resume": ("cv.docx", _docx(), DOCX)})
+    r = client.post(f"/apply/{opening_id}", data=_data(email="nope", state=""), files=_files(("cv.docx", _docx(), DOCX)))
     assert r.history[0].status_code == 303
     assert "Enter a valid email address." in r.text and "Choose your state from the list." in r.text
     assert 'value="Sample Exampleton"' in r.text  # what was typed is not lost
@@ -394,7 +449,7 @@ def test_a_closed_opening_disappears_from_the_applicant_list_and_refuses_the_for
     assert client.post(f"/hr/openings/{opening_id}/close", follow_redirects=False).status_code == 303
     assert "There are no openings accepting applications" in client.get("/apply").text
     assert "no longer accepting applications" in client.get(f"/apply/{opening_id}").text
-    r = client.post(f"/apply/{opening_id}", data=_data(), files={"resume": ("cv.docx", _docx(), DOCX)})
+    r = client.post(f"/apply/{opening_id}", data=_data(), files=_files(("cv.docx", _docx(), DOCX)))
     assert r.history[0].status_code == 303
 
 
@@ -423,7 +478,8 @@ def test_a_job_interrupted_mid_read_is_put_back_in_the_queue(session):
     assert (job.status, a.status) == (jobs.PENDING, states.RECEIVED)
     assert a.transitions[-1].note == "reader_interrupted"
 
-    jobs.run_due_jobs(session, FakeProvider(script=[_clean_result()]), None, now=NOW + timedelta(minutes=31))
+    with assessor_service.held():  # assessed below, on the test's own day
+        jobs.run_due_jobs(session, FakeProvider(script=[_clean_result()]), None, now=NOW + timedelta(minutes=31))
     assert a.status == states.EXTRACTED
 
 

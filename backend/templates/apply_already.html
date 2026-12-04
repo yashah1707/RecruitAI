@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Already applied · MIT-ADT University{% endblock %}
+{% block back_href %}/apply{% endblock %}{% block back_label %}all openings{% endblock %}
+{% block home %}/apply{% endblock %}
+{% block area %}Faculty openings{% endblock %}
+{% block nav %}<a href="/apply">All openings</a>{% endblock %}
+{% block content %}
+{# Not an error: the person has applied already. Neither the earlier reference nor the address is shown here. #}
+<div class="apply-page">
+<section class="panel done">
+  {{ ui.icon("check-circle") }}
+  <h1>You have already applied</h1>
+  <p class="notice">An application from this email address has already been received for this opening. It is being
+    considered, and there is no need to apply again. Nothing new was submitted.</p>
+</section>
+<section class="panel">
+<dl class="facts cols">
+  <div><dt>Post</dt><dd>{{ DESIGNATIONS[o.designation] }}{% if o.title %}, {{ o.title }}{% endif %}</dd></div>
+  <div><dt>School</dt><dd>{{ o.school.name }}</dd></div>
+  <div><dt>Opening</dt><dd>{{ o.reference }}</dd></div>
+</dl>
+<p>Your private link, which shows where your application stands, was given to you when you applied and emailed to the
+  address on your application.</p>
+{% if sent %}
+<p class="notice" role="status">If email can be sent, the link is on its way to the email address on your application.
+  It may take a few minutes; check your spam folder too.</p>
+{% elif token %}
+<form method="post" action="/apply/{{ o.opening_id }}/already/link" class="inline">
+  <input type="hidden" name="token" value="{{ token }}">
+  <span>Lost your link?</span>
+  <button type="submit" class="secondary">{{ ui.icon("mail") }} Send my link again</button>
+</form>
+<p class="hint">It goes only to the email address on your application.</p>
+{% elif mail_configured %}
+<p>Lost your link? It can be <a href="/my">sent again</a> with the reference from your acknowledgement email.</p>
+{% else %}
+<p>Lost your link? Write to Human Resources, quoting the opening {{ o.reference }}.</p>
+{% endif %}
+<p class="actions"><a class="button secondary" href="/apply">See all openings</a></p>
+</section>
+</div>
+{% endblock %}

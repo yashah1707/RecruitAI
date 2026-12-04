@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Merit list · {{ o.reference }} · RecruitAI{% endblock %}
+{% block back_href %}/hr/openings/{{ o.opening_id }}/interviews{% endblock %}{% block back_label %}the interviews{% endblock %}
+{% block trail %}<a href="/hr/openings">Openings</a> › <a href="/hr/openings/{{ o.opening_id }}">{{ o.reference }}</a> › <a href="/hr/openings/{{ o.opening_id }}/interviews">Interviews</a> › Merit list{% endblock %}
+{% block content %}
+<style>@media print { @page { size: A4 landscape; margin: 12mm; } }</style>
+{% call ui.page_head("Merit list", o.reference ~ " · " ~ post ~ ", " ~ o.school.name ~ (", " ~ o.department.name if o.department else "")) %}
+  <button type="button" class="secondary" data-print hidden>{{ ui.icon("print") }} Print or save as PDF</button>
+  <a class="button secondary" href="/hr/openings/{{ o.opening_id }}/merit.xlsx">{{ ui.icon("download") }} Download as Excel</a>
+{% endcall %}
+<section class="panel merit-sheet">
+  <p class="hint">Made {{ today|ddmmyyyy }}. Marks out of {{ max_total }}:
+    {% for key, words, most in scheme %}{{ words|lower }} {{ most }}{{ ", " if not loop.last else "." }}{% endfor %}
+    Equal averages share a rank; among them the earlier application is listed first. Absent candidates, and those not yet
+    marked, are not on the list.</p>
+  {% if rows %}
+  <div class="table-scroll">
+  <table class="table merit">
+    <thead>
+      <tr><th rowspan="2">Rank</th><th rowspan="2">Candidate</th><th rowspan="2">Category</th>
+        {% for m in members %}<th colspan="{{ scheme|length + 1 }}">{{ m.name }}</th>{% endfor %}
+        <th rowspan="2">Average</th><th rowspan="2">Result</th></tr>
+      <tr>{% for m in members %}{% for key, words, most in scheme %}<th title="{{ words }}">{{ words }} ({{ most }})</th>{% endfor %}<th>Total</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td><strong>{{ r.rank }}</strong></td>
+        <td class="who"><span class="ref-line">{{ r.a.reference }}</span><br>{{ r.name or "Name not known" }}</td>
+        <td>{{ r.a.category or "Not given" }}</td>
+        {% for m in members %}{% set mark = r.by_member.get(m.user_id) %}
+          {% for key, words, most in scheme %}<td>{{ mark.scores.get(key, "") if mark else "" }}</td>{% endfor %}
+          <td><strong>{{ mark.total if mark else "—" }}</strong></td>
+        {% endfor %}
+        <td><strong>{{ "%g"|format(r.average) }}</strong></td>
+        <td>{{ RESULTS.get(r.result.result) if r.result else "Not yet" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p>No candidate has marks yet.</p>
+  {% endif %}
+
+  <h2>Signed by the Selection Committee</h2>
+  <table class="table signatures">
+    <thead><tr><th>Name</th><th>Signature</th><th>Date</th></tr></thead>
+    <tbody>
+      {% for m in members %}<tr><td>{{ m.name }}</td><td></td><td></td></tr>{% endfor %}
+      <tr><td>Chairperson</td><td></td><td></td></tr>
+    </tbody>
+  </table>
+</section>
+{% endblock %}

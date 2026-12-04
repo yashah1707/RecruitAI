@@ -543,7 +543,10 @@ def _extracted(session, tmp_path, opening=None, result=None, **fields) -> Applic
     a = _application(session, tmp_path, **fields)
     if opening is not None:
         a.opening_id, a.school_id, a.applied_designation = opening.opening_id, opening.school_id, opening.designation
-    read_application(session, a, FakeProvider(script=[result or _clean_result()]))
+    from backend import assessor_service
+
+    with assessor_service.held():  # these tests assess it themselves, on a day they choose
+        read_application(session, a, FakeProvider(script=[result or _clean_result()]))
     session.commit()
     assert a.status == states.EXTRACTED
     return a

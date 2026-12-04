@@ -70,7 +70,8 @@ def decision_text(decision: HrDecision | None) -> str:
 
 # The digest's sections, in the order HR acts on them. (title, what it means, states)
 _SECTIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("decided", "Decided by HR", (states.HR_APPROVED, states.CONTACTED, states.INTERVIEW_SCHEDULED)),
+    ("decided", "Decided by HR", (states.HR_APPROVED, states.CONTACTED, states.INTERVIEW_SCHEDULED,
+                                  states.SELECTED, states.WAITLISTED, states.NOT_SELECTED)),
     ("to_decide", "Assessed, waiting for an HR decision", (states.SHORTLISTED, states.RE_CATEGORISED, states.NOT_ELIGIBLE)),
     ("for_a_person", "The rules could not settle these; a person decides", (states.MANUAL_REVIEW,)),
     ("to_assess", "Read, waiting to be assessed", (states.EXTRACTED,)),
@@ -92,7 +93,8 @@ def digest(session: Session, opening: JobOpening) -> dict:
         totals["applications"] += 1
         personal = session.get(CandidatePersonalDetails, a.candidate_id)
         evaluation = latest_evaluation(session, a.application_id)
-        current = a.status in gate2.AWAITING_HR or a.status in (states.HR_APPROVED, states.CONTACTED, states.INTERVIEW_SCHEDULED)
+        current = a.status in gate2.AWAITING_HR or a.status in (states.HR_APPROVED, states.CONTACTED, states.INTERVIEW_SCHEDULED,
+                                                                   states.SELECTED, states.WAITLISTED, states.NOT_SELECTED)
         decided = gate2.final_decision(session, a)
         email = session.scalars(
             select(EmailDraft).where(EmailDraft.application_id == a.application_id, EmailDraft.status != "DISCARDED",
@@ -122,34 +124,65 @@ _STAGES = (
 _STAGE_OF = {state: key for key, group in _STAGES for state in group}
 
 
+_AFTER_INTERVIEW = ("interviewed", "absent", "selected", "waitlisted", "not_selected", "offers_accepted")
+
+
 def _blank() -> dict[str, int]:
-    return {"applications": 0, "shortlisted": 0, "not_eligible": 0, **{key: 0 for key, _ in _STAGES}}
+    return {"applications": 0, "shortlisted": 0, "not_eligible": 0, **{key: 0 for key, _ in _STAGES},
+            **{key: 0 for key in _AFTER_INTERVIEW}}
 
 
-def dashboard(session: Session) -> dict:
-    """Counts across the university: by school, by opening (with its advertisement), and by the channel applications came through.
+def _after_interview(session: Session, a: Application) -> list[str]:
+    """Which of the after-interview counts this application adds to."""
+    from backend import interviews, offers  # here: both build on this module
+
+    found = []
+    interview = interviews.current_interview(session, a.application_id)
+    if interview is not None and interview.status == interviews.ABSENT:
+        found.append("absent")
+    elif interview is not None and interview.marks:
+        found.append("interviewed")
+    found += {states.SELECTED: ["selected"], states.WAITLISTED: ["waitlisted"], states.NOT_SELECTED: ["not_selected"]}.get(a.status, [])
+    offer = offers.current(session, a.application_id)
+    if offer is not None and offer.reply == offers.ACCEPTED:
+        found.append("offers_accepted")
+    return found
+
+
+def dashboard(session: Session, openings: list[JobOpening] | None = None) -> dict:
+    """Counts by school, by opening (with its advertisement), and by the channel applications came through: across the
+    university, or over the given openings only (an account tied to schools sees its own).
 
     Counts only. No candidate is named and nothing is ranked.
     """
     by_school: dict[str, dict] = {}
     by_opening: dict[int, dict] = {}
     by_channel: dict[str, int] = {}
-    openings = session.scalars(select(JobOpening).order_by(JobOpening.opening_id.desc())).all()
+    only = None if openings is None else {o.opening_id for o in openings}
+    if openings is None:
+        openings = session.scalars(select(JobOpening).order_by(JobOpening.opening_id.desc())).all()
+    else:
+        openings = sorted(openings, key=lambda o: -o.opening_id)
     for o in openings:
         school = by_school.setdefault(o.school_id, {"school": o.school, "openings": 0, **_blank()})
         school["openings"] += 1
         by_opening[o.opening_id] = {"o": o, **_blank()}
     for a in session.scalars(select(Application).order_by(Application.application_id)):
+        if only is not None and a.opening_id not in only:
+            continue
         buckets = [by_school.setdefault(a.school_id, {"school": a.school, "openings": 0, **_blank()})]
         if a.opening_id in by_opening:
             buckets.append(by_opening[a.opening_id])
         decided = gate2.final_decision(session, a)
+        after = _after_interview(session, a) if decided is not None and decided.final_outcome == "SHORTLISTED" else []
         for bucket in buckets:
             bucket["applications"] += 1
             if decided is not None:
                 bucket["shortlisted" if decided.final_outcome == "SHORTLISTED" else "not_eligible"] += 1
             elif a.status in _STAGE_OF:
                 bucket[_STAGE_OF[a.status]] += 1
+            for key in after:
+                bucket[key] += 1
         by_channel[a.resume_source] = by_channel.get(a.resume_source, 0) + 1
     totals = _blank()
     for row in by_school.values():

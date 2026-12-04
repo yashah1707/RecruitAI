@@ -12,17 +12,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend import access, emails, gate2, states
-from backend.assessor_service import assess_application
 from backend.main import app
 from backend.models import Application, HrDecision, JobOpening, User, UserSession
 from backend.rules_seed import seed_rules
 from backend.web import current_user
 from tests.test_backend_foundation import client, engine, session as _plain_session  # noqa: F401
-from tests.test_backend_gate2 import TODAY, _assessed, _other_person
+from tests.test_backend_gate2 import _assessed, _other_person
 from tests.test_backend_intake import _opening, _storage  # noqa: F401
 
-PASSWORD = "made-up-pass-phrase-1"
-OTHER_PASSWORD = "another-made-up-phrase-2"
+PASSWORD = "Made-up-Pass-phrase-1"
+OTHER_PASSWORD = "Another-Made-up-phrase-2"
 COMPUTING, SCIENCE = "SCH-008", "SCH-013"
 
 
@@ -100,7 +99,7 @@ def test_a_new_password_has_to_be_long_enough_and_different(session):
     user = _account(session, "Asha Admin", "UNIVERSITY_ADMIN")
     for current, new, message in ((OTHER_PASSWORD, OTHER_PASSWORD + "x", "current password is not right"),
                                   (PASSWORD, "short", "at least 10 characters"), (PASSWORD, PASSWORD, "different from the current"),
-                                  (PASSWORD, user.email, "must not be the email address")):
+                                  (PASSWORD, "Asha-Admin-2026!", "from your name or your email")):
         with pytest.raises(access.AccessError, match=message):
             access.change_own_password(session, user, current, new)
     kept, dropped = access.sign_in(session, user.email, PASSWORD), access.sign_in(session, user.email, PASSWORD)
@@ -350,7 +349,7 @@ def test_only_a_university_administrator_manages_accounts_and_an_interviewer_has
     with Session(engine) as s:
         admin = _account(s, "Asha Admin", "UNIVERSITY_ADMIN")
         hr_admin = _account(s, "Hari HR", "HR_ADMIN")
-        interviewer = _account(s, "Indu Interviewer", "INTERVIEWER", [(COMPUTING, None, "VIEW")])
+        interviewer = _account(s, "Indu Interviewer", "INTERVIEWER")
         admin_id = admin.user_id
     _sign_in(web, hr_admin)
     assert web.get("/hr/inbox").status_code == 200 and web.get("/admin/users").status_code == 403
@@ -365,14 +364,15 @@ def test_only_a_university_administrator_manages_accounts_and_an_interviewer_has
     _sign_in(web, admin)
     page = web.get("/admin/users").text
     assert "Indu Interviewer" in page and "Every school." in page and "Add an account" in page
-    made = web.post("/admin/users", data={"name": "Nita New", "email": "Nita.New@Example.org", "user_type": "SCHOOL_HR", "password": PASSWORD}).text
-    assert "Account created." in made and "nita.new@example.org" in made and "Nothing yet: this account sees no applications." in made
+    made = web.post("/admin/users", data={"name": "Nita New", "email": "Nita.New@Example.org", "user_type": "SCHOOL_HR", "password": PASSWORD,
+                                          "school_id": COMPUTING, "department_id": "", "level": "VIEW"}).text
+    assert "Account created: Nita New" in made and "nita.new@example.org" in made and "MIT School of Computing (View only)" in made
     with Session(engine) as s:
         new = s.scalar(select(User).where(User.email == "nita.new@example.org"))
         new_id = new.user_id
         assert new.must_change_password and PASSWORD not in new.password_hash
     again = web.post("/admin/users", data={"name": "Nita Again", "email": "nita.new@example.org", "user_type": "SCHOOL_HR",
-                                           "password": PASSWORD}).text
+                                           "password": PASSWORD, "school_id": COMPUTING, "level": "VIEW"}).text
     assert "Not created. There is already an account" in again and "data-open-now" in again  # the form comes back open
     granted = web.post(f"/admin/users/{new_id}/grants", data={"school_id": COMPUTING, "department_id": "", "level": "APPROVE"}).text
     assert "Access granted." in granted and "MIT School of Computing: View, edit and approve" in granted
@@ -415,12 +415,12 @@ def test_a_decision_not_yet_sent_can_be_reopened_with_a_reason_and_is_then_decid
             gate2.reopen_decision(session, a, reason)
         assert field in exc.value.errors
     gate2.reopen_decision(session, a, "The NET certificate turned out to be for another person.", actor="user:7")
-    assert a.status == states.EXTRACTED and a.transitions[-1].note == "gate2: decision reopened with a recorded reason"
+    assert a.status == states.SHORTLISTED  # reopened, and assessed again at once
+    assert "gate2: decision reopened with a recorded reason" in [t.note for t in a.transitions]
     assert letter.status == "DISCARDED" and emails.active_draft(session, a.application_id) is None
     kept = gate2.decisions(session, a.application_id)
     assert [(d.action, d.actor) for d in kept] == [("APPROVED", "user:hr"), ("REOPENED", "user:7")]
     assert kept[-1].justification.startswith("The NET certificate") and gate2.final_decision(session, a) is None
-    assess_application(session, a, TODAY)
     again = gate2.override(session, a, "NOT_ELIGIBLE", None, "NET certificate not the applicant's own.")
     assert gate2.final_decision(session, a) is again and emails.active_draft(session, a.application_id).status == "DRAFT"
 
@@ -448,4 +448,4 @@ def test_reopening_from_the_application_page(client, engine, tmp_path):
     assert "Say why the decision is reopened" in client.post(f"/hr/applications/{app_id}/reopen-decision", data={"reason": "oops"}).text
     done = client.post(f"/hr/applications/{app_id}/reopen-decision", data={"reason": "Approved by mistake before the documents were seen."}).text
     assert "The decision is reopened and its letter dropped." in done and "Decision reopened" in done
-    assert "Approved by mistake before the documents were seen." in done and "An earlier assessment was sent back" in done
+    assert "Approved by mistake before the documents were seen." in done and "Waiting for your decision" in done

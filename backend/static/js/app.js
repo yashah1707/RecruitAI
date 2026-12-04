@@ -222,6 +222,24 @@
       });
     });
   });
+  // An address ending #app-12 (a letter's Back, a merit-list link) opens that folded row.
+  function openTarget() {
+    var id = decodeURIComponent((location.hash || "").slice(1));
+    var el = id && doc.getElementById(id);
+    if (el && el.tagName === "DETAILS") {
+      // ... and any fold it sits in (the Interviews tab folds its finished candidates)
+      for (var p = el; p; p = p.parentElement) { if (p.tagName === "DETAILS") { p.open = true; } }
+      el.scrollIntoView({block: "start"});
+    }
+  }
+  openTarget();
+  window.addEventListener("hashchange", openTarget);
+  // An address such as ?show=needs (Home's "Decide them") opens the list with that filter chosen.
+  (function () {
+    var want = (location.search.match(/[?&]show=([a-z]+)/) || [])[1];
+    if (!want) { return; }
+    all("[data-filter-tabs] button").forEach(function (tab) { if (tab.dataset.group === want) { tab.click(); } });
+  })();
   function cellValue(row, index, kind) {
     var cell = row.cells[index];
     if (!cell) { return kind === "text" ? "" : -Infinity; }
@@ -282,15 +300,50 @@
   /* --- print: the page as it stands, through the browser's own dialog (which also saves a PDF) --- */
   all("[data-print]").forEach(function (button) { button.hidden = false; button.addEventListener("click", function () { window.print(); }); });
 
-  /* --- a new password: how it stands against the one rule there is, its length. Only a hint; the server decides. --- */
-  all("input[data-min-length]").forEach(function (box) {
-    var hint = doc.getElementById(box.getAttribute("aria-describedby") || ""), min = Number(box.dataset.minLength);
-    if (!hint || !min) { return; }
-    var rule = hint.textContent;
-    box.addEventListener("input", function () {
-      var n = box.value.length;
-      hint.textContent = n === 0 ? rule : n < min ? n + " of at least " + min + " characters" : n + " characters: long enough" + (n >= min + 4 ? ", and longer is stronger" : "");
-      hint.classList.toggle("ok", n >= min);
+  /* --- a new password: each rule ticked as it is met. Only a guide; the server decides (it also knows the name and email). --- */
+  var RUNS = ["abcdefghijklmnopqrstuvwxyz", "0123456789", "qwertyuiop", "asdfghjkl", "zxcvbnm"];
+  function hasRun(low) {
+    return RUNS.some(function (run) {
+      return [run, run.split("").reverse().join("")].some(function (seq) {
+        for (var i = 0; i + 5 <= seq.length; i++) { if (low.indexOf(seq.substr(i, 5)) !== -1) { return true; } }
+        return false;
+      });
+    });
+  }
+  function passwordRules(word, min) {
+    var low = word.toLowerCase();
+    return {
+      length: word.length >= min, upper: /[A-Z]/.test(word), lower: /[a-z]/.test(word), digit: /\d/.test(word), symbol: /[^A-Za-z0-9]/.test(word),
+      plain: word.length > 0 && !/(.)\1{3,}/.test(low) && !hasRun(low) && low.indexOf("recruitai") === -1 &&
+             !/(^|[^a-z])(mit|adt)([^a-z]|$)/.test(low) && !/password|passw0rd|welcome|qwerty|letmein|iloveyou|admin/.test(low)
+    };
+  }
+  all("input[data-rules]").forEach(function (box) {
+    var list = doc.querySelector(box.dataset.rules), min = Number(box.getAttribute("minlength")) || 10;
+    if (!list) { return; }
+    function check() {
+      var met = passwordRules(box.value, min);
+      list.querySelectorAll("li[data-rule]").forEach(function (li) { li.classList.toggle("ok", !!met[li.dataset.rule]); });
+    }
+    box.addEventListener("input", check);
+    check();
+  });
+  // "Make one for me": a strong temporary password, shown so it can be copied and passed on.
+  all("[data-make-password]").forEach(function (button) {
+    var box = doc.querySelector(button.dataset.makePassword);
+    if (!box || !window.crypto || !window.crypto.getRandomValues) { return; }
+    button.hidden = false;
+    button.addEventListener("click", function () {
+      var abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*?", word, met;
+      do {
+        var r = new Uint32Array(16); window.crypto.getRandomValues(r); word = "";
+        for (var i = 0; i < r.length; i++) { word += abc.charAt(r[i] % abc.length); }
+        met = passwordRules(word, 16);
+      } while (!(met.length && met.upper && met.lower && met.digit && met.symbol && met.plain));
+      box.type = "text"; box.value = word;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      var copy = button.parentNode.querySelector("[data-copy]");
+      if (copy) { copy.hidden = false; }
     });
   });
 
@@ -306,4 +359,149 @@
   all("dialog").forEach(function (d) {
     d.addEventListener("click", function (e) { if (e.target === d) { d.close(); } });  // a click on the dimmed page closes it
   });
+
+
+  /* --- forms with parts shown only for some answers, and rows added one at a time ----------------
+     (the application form, and the statements a candidate gives on their own page) */
+  all("form").forEach(function (form) {
+    if (!form.querySelector("[data-shown-when], [data-add-post]")) { return; }
+      // Parts shown only for some answers: the Ph.D. details, the NET examination.
+      function valueOf(name) {
+        var el = form.querySelector('[name="' + name + '"]');
+        if (!el) { return ""; }
+        if (el.type === "radio") { var picked = form.querySelector('[name="' + name + '"]:checked'); return picked ? picked.value : ""; }
+        return (el.value || "").trim();
+      }
+      function shownFor(box) {
+        var value = valueOf(box.dataset.shownWhen), wanted = box.dataset.shownFor.split(" ");
+        box.hidden = !(value && (wanted[0] === "*" || wanted.indexOf(value) !== -1));
+        // A file chosen for a part that no longer applies is not sent.
+        if (box.hidden) { box.querySelectorAll("input[type=file]").forEach(function (f) { f.value = ""; }); }
+      }
+      var boxes = form.querySelectorAll("[data-shown-when]");
+      boxes.forEach(function (box) {
+        form.querySelectorAll('[name="' + box.dataset.shownWhen + '"]').forEach(function (r) {
+          r.addEventListener("change", function () { shownFor(box); });
+          r.addEventListener("input", function () { shownFor(box); });
+        });
+        shownFor(box);
+      });
+      // Posts held: one row to begin with, and a button for each further one.
+      var add = form.querySelector("[data-add-post]");
+      function spare() { return form.querySelectorAll("[data-spare]"); }
+      spare().forEach(function (row) { row.hidden = true; });
+      if (add && spare().length) {
+        add.hidden = false;
+        add.addEventListener("click", function () {
+          var next = spare()[0];
+          if (next) { next.hidden = false; next.removeAttribute("data-spare"); var first = next.querySelector("input, select"); if (first) { first.focus(); } }
+          if (!spare().length) { add.hidden = true; }
+        });
+      }
+  });
+
+  /* --- a department list offers only the departments of the school chosen ---- */
+  // (The server refuses a mismatch either way.)
+  all("select[name=school_id]").forEach(function (school) {
+    var scope = school.closest(".grant-row") || school.form, department = scope && scope.querySelector("select[name=department_id]");
+    if (!department) { return; }
+    function narrow() {
+      department.querySelectorAll("option[data-school]").forEach(function (o) {
+        o.hidden = o.disabled = o.dataset.school !== school.value;
+        if (o.disabled && o.selected) { department.value = ""; }
+      });
+    }
+    school.addEventListener("change", narrow);
+    narrow();
+  });
+
+  /* "Write to candidates": who a group's message reaches, counted before drafting; the picked list narrowed by
+     opening and search, with a count of what is ticked; the {name} chips put into the text being typed. */
+  all("form[data-write-to]").forEach(function (form) {
+    var rows = Array.prototype.slice.call(form.querySelectorAll("tr[data-opening]"));
+    var countBox = form.querySelector("[data-group-count]");
+    function groupCount() {
+      if (!countBox) { return; }
+      var openings = Array.prototype.map.call(form.querySelectorAll('[name="opening_id"]:checked'), function (b) { return b.value; });
+      var group = form.querySelector('select[name="group"]'), chosen = group ? group.value : "";
+      if (!openings.length || !chosen) { countBox.hidden = true; return; }
+      var who = rows.filter(function (r) {
+        return openings.indexOf(r.dataset.opening) !== -1 && (" " + r.dataset.groups + " ").indexOf(" " + chosen + " ") !== -1;
+      });
+      countBox.hidden = false;
+      countBox.querySelector("[data-count-words]").textContent = who.length === 0
+        ? "No candidate in the openings ticked is in that group: nothing would be drafted."
+        : who.length + (who.length === 1 ? " candidate will get a draft." : " candidates will get a draft, one each.");
+      var list = countBox.querySelector("[data-count-list]");
+      list.innerHTML = "";
+      who.forEach(function (r) {
+        var li = doc.createElement("li");
+        li.textContent = r.dataset.name + " (" + r.dataset.ref + ")";
+        list.appendChild(li);
+      });
+      countBox.querySelector("[data-count-list-wrap]").hidden = who.length === 0;
+    }
+    form.querySelectorAll('[name="opening_id"], [name="group"]').forEach(function (b) { b.addEventListener("change", groupCount); });
+    groupCount();
+
+    // The openings dropdown: closed, it names what is ticked; a click elsewhere, or Escape, closes it.
+    form.querySelectorAll("[data-multi]").forEach(function (multi) {
+      var words = multi.querySelector("[data-multi-words]");
+      function name() {
+        var ticked = multi.querySelectorAll("input:checked");
+        words.textContent = ticked.length === 0 ? "Choose openings"
+          : ticked.length === 1 ? ticked[0].dataset.ref : ticked.length + " openings chosen";
+      }
+      multi.querySelectorAll("input").forEach(function (b) { b.addEventListener("change", name); });
+      doc.addEventListener("click", function (e) { if (multi.open && !multi.contains(e.target)) { multi.open = false; } });
+      multi.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && multi.open) { multi.open = false; multi.querySelector("summary").focus(); }
+      });
+      name();
+    });
+
+    var opening = form.querySelector("[data-pick-opening]"), search = form.querySelector("[data-pick-search]");
+    var none = form.querySelector("[data-pick-none]"), ticked = form.querySelector("[data-picked-count]");
+    function narrow() {
+      var o = opening ? opening.value : "", words = search ? search.value.trim().toLowerCase() : "", shown = 0;
+      rows.forEach(function (r) {
+        var match = (!o || r.dataset.opening === o) && (!words || r.textContent.toLowerCase().indexOf(words) !== -1);
+        var box = r.querySelector("input[type=checkbox]");
+        r.hidden = !match && !(box && box.checked);  // a ticked candidate stays in view
+        if (!r.hidden) { shown += 1; }
+      });
+      if (none) { none.hidden = shown > 0; }
+    }
+    function countTicked() { if (ticked) { ticked.textContent = form.querySelectorAll('[name="application_id"]:checked').length; } }
+    if (opening) { opening.addEventListener("change", narrow); }
+    if (search) { search.addEventListener("input", narrow); }
+    form.querySelectorAll('[name="application_id"]').forEach(function (b) { b.addEventListener("change", countTicked); });
+    narrow();
+    countTicked();
+
+    var typing = form.querySelector('[name="body"]');
+    form.querySelectorAll('[name="subject"], [name="body"]').forEach(function (f) { f.addEventListener("focus", function () { typing = f; }); });
+    form.querySelectorAll("[data-insert]").forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        var f = typing, at = f.selectionStart || f.value.length, end = f.selectionEnd || at, text = chip.dataset.insert;
+        f.value = f.value.slice(0, at) + text + f.value.slice(end);
+        f.focus();
+        f.setSelectionRange(at + text.length, at + text.length);
+      });
+    });
+  });
+
+  /* "Go back" on the refusal and error pages: offered only when the page before was one of this site's. */
+  var cameFrom = doc.referrer;
+  doc.querySelectorAll("[data-go-back]").forEach(function (button) {
+    if (history.length < 2 || !cameFrom || cameFrom.indexOf(location.origin + "/") !== 0) { return; }
+    button.hidden = false;
+    button.addEventListener("click", function () { history.back(); });
+  });
+  /* Turning the mouse wheel over a number box that has the cursor changes its value in Chrome and Edge, so a panel member
+     scrolling the page could change a mark without seeing it. The box lets go of the cursor instead and the page scrolls. */
+  doc.addEventListener("wheel", function (event) {
+    var box = event.target;
+    if (box instanceof HTMLInputElement && box.type === "number" && doc.activeElement === box) { box.blur(); }
+  }, { passive: true });
 })();

@@ -11,6 +11,7 @@ from datetime import date
 import pytest
 from sqlalchemy import select
 
+from backend import assessor_service
 from backend import gate1, intake, jobs, states
 from backend.institutions import load_csv, match_institution, match_key
 from backend.lists import DISCIPLINES, canonical_state, listed_discipline
@@ -26,7 +27,6 @@ from backend.models import (
     CandidateQualification,
     CandidateResearchProfile,
     CandidateSubjectTaught,
-    ExtractedData,
     InstitutionMaster,
     Job,
     ReviewEdit,
@@ -34,14 +34,7 @@ from backend.models import (
 from backend.reader_service import read_application
 from llm.confidence import evaluate
 from llm.interface import (
-    AchievementEntry,
-    EducationEntry,
-    EventEntry,
-    ExperienceEntry,
-    ExtractionFailure,
-    PublicationEntry,
-    ResearchProfile,
-    SubjectEntry,
+    AchievementEntry, EducationEntry, EventEntry, ExperienceEntry, PublicationEntry, ResearchProfile, SubjectEntry,
 )
 from llm.postprocess import mentions_net_set, parse_amount_inr, sanitize
 from llm.providers.fake_provider import CANNED_RESULTS, FakeProvider
@@ -430,45 +423,35 @@ def test_an_application_not_waiting_for_review_cannot_be_edited(session, tmp_pat
 # --- possible duplicates -----------------------------------------------------
 
 
-def _two_with_one_email(session, tmp_path, **second_fields):
-    first = _application(session, tmp_path, category="General", differently_abled=False)
+def _two_with_one_email(session, tmp_path, opening=None):
+    """Two resumes read with one email address; in one opening when `opening` is given."""
+    first = _application(session, tmp_path, category="General", differently_abled=False, opening_id=opening)
     read_application(session, first, FakeProvider(script=[_clean_result()]))
-    second = _application(session, tmp_path, category="General", differently_abled=False, **second_fields)
+    second = _application(session, tmp_path, category="General", differently_abled=False, opening_id=opening)
+    stand_in = second.candidate_id
     read_application(session, second, FakeProvider(script=[_clean_result()]))
     session.commit()
-    assert second.status == states.PENDING_REVIEW and second.possible_duplicate_candidate_id == first.candidate_id
-    return first, second
+    return first, second, stand_in
 
 
-def test_the_same_person_joins_the_records_and_removes_the_stand_in(session, tmp_path):
-    first, second = _two_with_one_email(session, tmp_path)
-    stand_in = second.candidate_id
-    shown = gate1.duplicate_of(session, second)
-    assert shown["email"] == "sample.exampleton@example.org" and shown["applications"] == [first]
-
-    gate1.resolve_duplicate(session, second, same_person=True)
-    session.commit()
+def test_the_same_email_is_the_same_person_joined_at_once_and_the_stand_in_removed(session, tmp_path):
+    # The user's decision (2026-12-01): every applicant has their own email, so no question is asked.
+    first, second, stand_in = _two_with_one_email(session, tmp_path)
     assert second.candidate_id == first.candidate_id and second.possible_duplicate_candidate_id is None
-    assert second.status == states.EXTRACTED
+    assert second.status == states.EXTRACTED and gate1.duplicate_of(session, second) is None
     assert session.get(Candidate, stand_in) is None
     assert session.get(CandidatePersonalDetails, stand_in) is None and session.get(CandidateProfile, stand_in) is None
     owners = {q.candidate_id for q in session.scalars(select(CandidateQualification))}
     assert owners == {first.candidate_id}
-    assert session.scalars(select(ReviewEdit)).one().action == "SAME_PERSON"
+    edit = session.scalars(select(ReviewEdit)).one()
+    assert edit.action == "SAME_PERSON" and edit.actor == "agent:reader"
 
 
-def test_a_different_person_is_kept_apart(session, tmp_path):
-    first, second = _two_with_one_email(session, tmp_path)
-    gate1.resolve_duplicate(session, second, same_person=False)
-    assert second.candidate_id != first.candidate_id and second.possible_duplicate_candidate_id is None
-    assert second.status == states.EXTRACTED and second.extracted.review_reasons == []
-
-
-def test_one_person_cannot_end_up_with_two_live_applications_for_one_opening(session, tmp_path):
+def test_one_person_applies_once_to_an_opening_a_second_copy_is_held_until_one_is_withdrawn(session, tmp_path):
     o = _opening(session)
-    first, second = _two_with_one_email(session, tmp_path)
-    first.opening_id = second.opening_id = o.opening_id
-    session.commit()
+    first, second, _ = _two_with_one_email(session, tmp_path, opening=o.opening_id)
+    assert second.status == states.PENDING_REVIEW and second.candidate_id != first.candidate_id
+    assert gate1.duplicate_of(session, second)["clash"] == first
     with pytest.raises(gate1.ReviewError, match="already applied"):
         gate1.resolve_duplicate(session, second, same_person=True)
     session.rollback()
@@ -476,16 +459,24 @@ def test_one_person_cannot_end_up_with_two_live_applications_for_one_opening(ses
     assert second.status == states.WITHDRAWN and second.possible_duplicate_candidate_id is None
 
 
-def test_the_duplicate_question_stays_open_until_it_is_answered(session, tmp_path):
+def test_withdrawing_the_earlier_copy_joins_the_held_one_and_assesses_it(session, tmp_path):
+    o = _opening(session)
+    first, second, _ = _two_with_one_email(session, tmp_path, opening=o.opening_id)
+    gate1.withdraw(session, first)
+    assert second.candidate_id == first.candidate_id and second.possible_duplicate_candidate_id is None
+    assert second.status not in (states.PENDING_REVIEW, states.WITHDRAWN)
+
+
+def test_a_joined_application_still_has_its_fields_checked(session, tmp_path):
     r = _set_without_state()
     r.email = "sample.exampleton@example.org"
     first = _application(session, tmp_path)
     read_application(session, first, FakeProvider(script=[_clean_result()]))
     second = _application(session, tmp_path)
     read_application(session, second, FakeProvider(script=[r]))
+    assert second.candidate_id == first.candidate_id and second.status == states.PENDING_REVIEW
+    assert "candidate:possible_duplicate" not in second.extracted.review_reasons
     gate1.save_review(session, second, {"set_state": "Goa"}, {"phd_regulation"})
-    assert second.status == states.PENDING_REVIEW and second.extracted.review_reasons == ["candidate:possible_duplicate"]
-    gate1.resolve_duplicate(session, second, same_person=False)
     assert second.status == states.EXTRACTED
 
 
@@ -512,7 +503,8 @@ def test_hr_can_give_a_stopped_job_a_fresh_start(session):
     assert (job.status, job.attempts, job.finished_at) == (jobs.PENDING, 0, None)
     assert jobs.requeue(session, job) is False  # only a stopped job
 
-    ran = jobs.run_due_jobs(session, FakeProvider(script=[_clean_result()]))
+    with assessor_service.held():  # assessed below, on the test's own day
+        ran = jobs.run_due_jobs(session, FakeProvider(script=[_clean_result()]))
     assert len(ran) == 1 and a.status == states.EXTRACTED
 
 
@@ -526,7 +518,8 @@ def _uploaded(client, engine, result=None) -> int:
     with _Session(engine) as s:
         o = _opening(s)
         a = intake.hr_upload(s, o, [("cv.docx", _docx())])[0].application
-        jobs.run_due_jobs(s, FakeProvider(script=[result or _clean_result()]))
+        with assessor_service.held():  # assessed below, on the test's own day
+            jobs.run_due_jobs(s, FakeProvider(script=[result or _clean_result()]))
         s.commit()
         return a.application_id
 
@@ -556,9 +549,9 @@ def test_saving_from_the_page_finishes_the_check_and_shows_the_changes(client, e
     )
     assert ok.status_code == 303
     page = client.get(ok.headers["location"])
-    assert "ready for assessment" in page.text and "Changes made at this check" in page.text
+    assert "The application was assessed" in page.text and "Changes made at this check" in page.text
     assert "Fields to check" not in page.text
-    assert client.get(f"/applications/{app_id}").json()["status"] == "EXTRACTED"
+    assert client.get(f"/applications/{app_id}").json()["status"] not in ("EXTRACTED", "PENDING_REVIEW")  # assessed at once
     again = client.post(f"/hr/applications/{app_id}/review", data={"f_category": "ST"})
     assert again.history[0].status_code == 303  # a finished check cannot be reopened by posting to it
 
@@ -602,8 +595,9 @@ def test_the_duplicate_and_withdraw_buttons_work_from_the_page(client, engine):
         jobs.run_due_jobs(s, FakeProvider(script=[_clean_result(), _clean_result()]))
         s.commit()
         second = s.scalars(select(Application).order_by(Application.application_id)).all()[-1].application_id
-    page = client.get(f"/hr/applications/{second}")
-    assert "Is this the same person?" in page.text
+    page = client.get(f"/hr/applications/{second}").text
+    assert "Already applied to this opening" in page and "Withdraw this copy" in page
+    assert "Is this the same person?" not in page and "Different person" not in page
     assert client.post(f"/hr/applications/{second}/duplicate", data={"same": "maybe"}).status_code == 422
     clash = client.post(f"/hr/applications/{second}/duplicate", data={"same": "yes"})
     assert "already applied for this opening" in clash.text

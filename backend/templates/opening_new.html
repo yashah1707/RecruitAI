@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}New opening · RecruitAI{% endblock %}
+{% block back_href %}/hr/openings{% endblock %}{% block back_label %}the openings{% endblock %}
 {% block trail %}<a href="/hr/openings">Openings</a> › New opening{% endblock %}
 {% macro err(name) %}{% if errors.get(name) %}<span class="error">{{ errors[name] }}</span>{% endif %}{% endmacro %}
 {% block content %}
@@ -17,8 +18,15 @@
     {{ err("school_id") }}
   </label>
 
-  <label>Department <span class="hint">(optional; leave empty if the school has none)</span>
-    <input name="department_name" value="{{ v.get('department_name', '') }}" maxlength="200">
+  <label>Department <span class="hint">(optional)</span>
+    <select name="department_id">
+      <option value="">Whole school</option>
+      {% for s in schools %}{% for d in s.open_departments %}
+      <option value="{{ d.department_id }}" data-school="{{ s.school_id }}" {{ "selected" if v.get("department_id") == d.department_id|string }}>{{ d.name }}</option>
+      {% endfor %}{% endfor %}
+    </select>
+    {{ err("department_id") }}
+    <span class="hint">Missing one? The university administrator adds it on the Schools page.</span>
   </label>
 
   <label>Designation
@@ -39,9 +47,8 @@
       {% endfor %}
     </select>
     {{ err("discipline_group") }}
-    <span class="hint">This decides which regulation applicants are judged under. For a post in a technical
-      school (the label after the school name says AICTE) choose the matching AICTE discipline; otherwise choose UGC.
-      It is your decision and is never guessed from a resume.</span>
+    <span class="hint">The regulation applicants are judged under: the AICTE discipline for a school marked AICTE, otherwise
+      UGC. It is never guessed from a resume.</span>
   </label>
 
   <label>Title <span class="hint">(optional, shown to applicants, e.g. "Assistant Professor, Data Science")</span>
@@ -56,9 +63,10 @@
   <label>Eligibility counted as on <span class="hint">(optional)</span>
     <input type="date" name="eligibility_date" value="{{ v.get('eligibility_date', '') }}">
     {{ err("eligibility_date") }}
-    <span class="hint">The date on which qualifications and experience are counted, if the advertisement names one.
-      Left empty, the closing date is used. Until that date has passed, the count runs to the day of assessment.</span>
+    <span class="hint">If the advertisement names one; empty means the closing date (until it passes, the day of assessment).</span>
   </label>
+
+  {% include "_opening_details.html" %}
 
   <fieldset>
     <legend>Advertisement <span class="hint">(optional)</span></legend>

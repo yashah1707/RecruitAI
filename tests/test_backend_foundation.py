@@ -58,13 +58,19 @@ RESUME_LINES = [
 ]
 
 
+_DOCX_MADE: list[bytes] = []  # made once: a .docx carries the time it was saved, so two made a second apart differ
+
+
 def _docx() -> bytes:
+    if _DOCX_MADE:
+        return _DOCX_MADE[0]
     d = Document()
     for line in RESUME_LINES:
         d.add_paragraph(line)
     buf = io.BytesIO()
     d.save(buf)
-    return buf.getvalue()
+    _DOCX_MADE.append(buf.getvalue())
+    return _DOCX_MADE[0]
 
 
 def _scanned_pdf() -> bytes:
@@ -210,7 +216,9 @@ def test_nothing_reaches_contacted_without_hr_approval():
 
 def test_terminal_states_have_no_way_out():
     assert states.ALLOWED[states.WITHDRAWN] == frozenset()
-    assert states.ALLOWED[states.INTERVIEW_SCHEDULED] == frozenset()
+    # After the interview only a result follows (or withdrawal); a result can change only between results.
+    assert states.ALLOWED[states.INTERVIEW_SCHEDULED] == {states.SELECTED, states.WAITLISTED, states.NOT_SELECTED, states.WITHDRAWN}
+    assert states.ALLOWED[states.NOT_SELECTED] == {states.SELECTED, states.WAITLISTED}
 
 
 # --- the Reader as a workflow step ------------------------------------------
@@ -256,9 +264,9 @@ def test_a_second_applicant_with_the_same_email_does_not_break_the_run(session, 
     second = _application(session, tmp_path)
     read_application(session, second, FakeProvider(script=[_clean_result()]))
     session.flush()
-    # Left for a person to settle at Gate 1; nothing is merged by the Reader.
-    assert second.status == states.PENDING_REVIEW and second.candidate.email is None
-    assert session.get(ExtractedData, second.application_id).review_reasons == ["candidate:possible_duplicate"]
+    # The same email is the same person (2026-12-01): joined at once, nothing held.
+    assert second.candidate_id == first.candidate_id and second.status == states.EXTRACTED
+    assert session.get(ExtractedData, second.application_id).review_reasons == []
 
 
 def test_a_result_needing_review_ends_pending_review_with_reasons_and_no_values(session, tmp_path):

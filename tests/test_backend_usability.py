@@ -6,7 +6,6 @@ Made-up data only; fake reader; no mail.
 
 from __future__ import annotations
 
-from sqlalchemy.orm import Session
 
 from backend import access, gate2
 from backend.engine.decision import FAIL, PASS, UNKNOWN, decide
@@ -19,7 +18,7 @@ from tests.test_backend_access import PASSWORD, _account, _sign_in
 from tests.test_backend_engine import _facts
 from tests.test_backend_foundation import _docx, client, engine, session as _plain_session  # noqa: F401
 from tests.test_backend_gate2 import _assessed, session  # noqa: F401
-from tests.test_backend_intake import DOCX, _data, _opening, _storage  # noqa: F401
+from tests.test_backend_intake import DOCX, _data, _files, _opening, _storage  # noqa: F401
 
 
 # --- 1. adding an account: refused, the form comes back open with what was typed; refusals are red ---------------
@@ -28,14 +27,14 @@ from tests.test_backend_intake import DOCX, _data, _opening, _storage  # noqa: F
 def test_a_refused_account_comes_back_open_with_what_was_typed_but_never_the_password(client, session):
     _account(session, "Already There", "INTERVIEWER")
     r = client.post("/admin/users", data={"name": "Mistake Test", "email": "already.there@example.org",
-                                          "user_type": "INTERVIEWER", "password": "a-made-up-pass-123"})
+                                          "user_type": "INTERVIEWER", "password": "A-made-up-Pass-123"})
     assert r.status_code == 200
     page = r.text
     assert 'id="add-account"' in page and "data-open-now" in page
     assert "Not created. There is already an account with this email address." in page
     assert 'value="Mistake Test"' in page and 'value="already.there@example.org"' in page
     assert '<option value="INTERVIEWER" selected>' in page
-    assert "a-made-up-pass-123" not in page and "Type the temporary password again" in page
+    assert "A-made-up-Pass-123" not in page and "Type the temporary password again" in page
     again = client.get("/admin/users").text  # read once: a later visit shows a fresh form
     assert "data-open-now" not in again and "Mistake Test" not in again
 
@@ -137,9 +136,9 @@ def test_after_a_refused_application_the_form_asks_for_the_resume_again(client, 
     o = _opening(session)
     page = client.post(f"/apply/{o.opening_id}", data=_data(declaration=None),
                        files={"resume": ("cv.docx", _docx(), DOCX)}).text
-    assert "Please confirm the declaration." in page and "Please choose your resume again" in page
-    wrong = client.post(f"/apply/{o.opening_id}", data=_data(), files={"resume": ("cv.txt", b"x", "text/plain")}).text
-    assert "Unsupported file type" in wrong and "Please choose your resume again" not in wrong  # its own reason says it
+    assert "Please confirm the declaration." in page and "Please choose your resume" in page
+    wrong = client.post(f"/apply/{o.opening_id}", data=_data(), files=_files(("cv.txt", b"x", "text/plain"))).text
+    assert "Unsupported file type" in wrong and "Please choose your resume" not in wrong  # its own reason says it
 
 
 # --- 6. a new opening shows every mistake at once ------------------------------------------------------------

@@ -16,7 +16,7 @@ from llm.providers.fake_provider import FakeProvider
 from tests.test_backend_foundation import _application, _clean_result, _docx, client, engine, session as _plain_session  # noqa: F401
 from tests.test_backend_gate2 import _assessed, _other_person
 from tests.test_backend_inbox import MAILBOX, _form as _form_mail, _mail, _take
-from tests.test_backend_intake import DOCX, _data, _form, _opening, _storage  # noqa: F401
+from tests.test_backend_intake import DOCX, _data, _files, _form, _opening, _storage  # noqa: F401
 from tests.test_backend_reporting import Outbox
 
 ADDRESS = "sample.exampleton@example.org"
@@ -63,8 +63,8 @@ def test_in_test_mode_the_acknowledgement_goes_to_the_redirect_address_and_not_t
     (ack,) = _acks(session, _applied(session))
     box = Outbox()
     assert emails.send_acknowledgement(session, ack, box) is True
-    assert box.sent[0][0] == "catch-all@example.org" and box.sent[0][1].startswith("[would go to the candidate]")
-    assert (ack.status, ack.redirected) == ("APPROVED", True)
+    assert box.sent[0][0] == "catch-all@example.org" and box.sent[0][1].startswith("[test copy; would go to ")
+    assert (ack.status, ack.redirected) == ("SENT", True)  # the app carries on as if it had been received
     assert emails.send_acknowledgement(session, ack, box) is False and len(box.sent) == 1  # one test copy, not one per try
 
 
@@ -163,14 +163,14 @@ def test_applying_on_the_form_sends_it_after_the_page_has_answered_and_hr_can_se
 
     monkeypatch.setattr(emails, "SmtpTransport", Server)
     opening_id = _create_opening_via_page(client)
-    quiet = client.post(f"/apply/{opening_id}", data=_data(email="first@example.org"), files={"resume": ("cv.docx", _docx(), DOCX)})
+    quiet = client.post(f"/apply/{opening_id}", data=_data(email="first@example.org"), files=_files(("cv.docx", _docx(), DOCX)))
     assert quiet.history[0].status_code == 303 and "An acknowledgement is being sent" not in quiet.text and sent == []  # no mail server
     listing = client.get(f"/hr/openings/{opening_id}/emails").text
     assert "Acknowledgement" in listing and "Not yet sent to the candidate" in listing and listing.count('name="draft_id"') == 1
 
     for name, value in (("SMTP_HOST", "mail.example.org"), ("SMTP_FROM", "hr@example.org")):
         monkeypatch.setattr(settings, name, value)
-    done = client.post(f"/apply/{opening_id}", data=_data(), files={"resume": ("cv.docx", _docx() + b"2", DOCX)})
+    done = client.post(f"/apply/{opening_id}", data=_data(), files=_files(("cv.docx", _docx() + b"2", DOCX)))
     assert done.history[0].status_code == 303 and "An acknowledgement is being sent to the email address you gave." in done.text
     assert sent == [(ADDRESS, "Application APP-000002 received: Assistant Professor, MIT School of Computing")]
     assert "Sent automatically" in client.get(f"/hr/openings/{opening_id}/emails").text
@@ -186,13 +186,13 @@ def test_letters_no_one_has_approved_are_counted_per_opening_and_named_in_words(
     assert emails.waiting_for_approval(session) == {} and emails.waiting_in_words(None) == ""
     a = _assessed(session, tmp_path)
     ack = emails.acknowledge(session, a)  # a draft: no address was typed on a form
-    assert emails.waiting_for_approval(session) == {a.opening_id: {"acknowledgements": 1, "decisions": 0}}
+    assert emails.waiting_for_approval(session) == {a.opening_id: {"acknowledgements": 1, "decisions": 0, "interview": 0, "messages": 0}}
     gate2.approve(session, a)
     counts = emails.waiting_for_approval(session)[a.opening_id]
-    assert counts == {"acknowledgements": 1, "decisions": 1} and emails.waiting_in_words(counts) == "1 acknowledgement and 1 decision letter"
+    assert counts == {"acknowledgements": 1, "decisions": 1, "interview": 0, "messages": 0} and emails.waiting_in_words(counts) == "1 acknowledgement and 1 decision letter"
     assert emails.waiting_in_words({"acknowledgements": 0, "decisions": 2}) == "2 decision letters"
     emails.approve_and_send(session, [ack])  # approved; with no mail server it waits on the server, not on a person
-    assert emails.waiting_for_approval(session)[a.opening_id] == {"acknowledgements": 0, "decisions": 1}
+    assert emails.waiting_for_approval(session)[a.opening_id] == {"acknowledgements": 0, "decisions": 1, "interview": 0, "messages": 0}
     form = _applied(session)  # approved by the system: nothing for a person to do
     assert form.opening_id not in emails.waiting_for_approval(session)
     gate1.withdraw(session, a)
@@ -213,7 +213,7 @@ def test_the_home_page_and_the_opening_page_say_that_letters_wait_and_link_to_th
         emails.acknowledge(s, s.get(Application, app_id))
         s.commit()
     home = client.get("/hr/openings").text
-    assert "Emails waiting for your approval" in home and f'href="/hr/openings/{opening_id}/emails">' in home
+    assert "Emails waiting for your approval" in home and f'href="/hr/letters?opening={opening_id}&with_sent=1">' in home
     assert ": 1 acknowledgement</span>" in home
     page = client.get(f"/hr/openings/{opening_id}").text
     assert "<strong>1 acknowledgement waiting for your approval.</strong>" in page and "Read and approve them" in page

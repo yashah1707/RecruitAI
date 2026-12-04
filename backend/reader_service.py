@@ -11,7 +11,6 @@ from __future__ import annotations
 import io
 import logging
 import re
-from pathlib import Path
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -19,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.result_cache import ResultCache, cache_key
 from app.resume_text import UnreadableResumeError, extract_text
 from backend import states
+from backend.engine.facts import no_teaching_experience
 from backend.institutions import match_institution
 from backend.lists import canonical_state, listed_discipline
 from backend.storage import KeyMissing, read_stored
@@ -120,9 +120,11 @@ def read_application(
         # Under an AICTE discipline rule there is no NET/SET requirement, so neither the State of a
         # SET nor the Regulations a Ph.D. was awarded under changes anything. Not asked for.
         reasons = [r for r in reasons if r not in _NET_SET_ONLY_REASONS]
-    if any(x.kind == "TEACHING" and x.start for x in result.experience):
+    teaching_starts = [x.start for x in result.experience if x.kind == "TEACHING"]
+    if any(teaching_starts) or no_teaching_experience(application, teaching_starts):
         # Experience is counted from the dated posts (backend/engine/experience.py). A resume that
         # lists its teaching posts with dates but states no total has left nothing for a person to supply.
+        # Nor has one with no teaching post, or whose applicant's form lists no post held: that counts as 0.
         reasons = [r for r in reasons if r != "teaching_years_raw:missing_required"]
     if application.applicant_name:
         # The applicant typed their own name; how well it was read off the resume no longer matters.
@@ -140,7 +142,15 @@ def read_application(
         ACTOR,
         note=_cut("; ".join(reasons), 500),  # field and rule names only, no values
     )
+    if application.possible_duplicate_candidate_id is not None:
+        # The same email is the same person (2026-12-01): joined now, with nothing to ask.
+        from backend.gate1 import join_same_person
+
+        join_same_person(session, application, ACTOR)
     logger.info("application_read id=%s state=%s reasons=%d", application.application_id, application.status, len(reasons))
+    from backend.assessor_service import assess_when_ready
+
+    assess_when_ready(session, application)  # read cleanly: assessed at once (2026-11-27)
     if application.resume_source == "EMAIL":
         # Only now is there an address to acknowledge to: the one on the resume. A draft, for a person to approve.
         from backend import emails
@@ -258,8 +268,9 @@ def store_extraction(
 
     # Is this someone we already hold? The email on the resume is the test.
     # An HR upload starts with no email: adopt the resume's, unless another
-    # candidate already has it. A match is only ever flagged for a person to
-    # decide -- two people can share an address, and nothing is merged here.
+    # candidate already has it. A match is flagged here; once the reading is
+    # stored it is joined to that person (gate1.join_same_person), unless they
+    # have applied to this same opening already.
     candidate = application.candidate
     application.possible_duplicate_candidate_id = None
     if extracted_email:

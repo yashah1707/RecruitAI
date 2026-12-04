@@ -1,6 +1,7 @@
 {% extends "_auth.html" %}
 {% block title %}Set up · RecruitAI{% endblock %}
 {% block card %}
+{% import "_ui.html" as ui %}
       <h1>Set up RecruitAI</h1>
       <p class="lede">No account exists yet. Create the first one: the university administrator, who can see every school and creates
         everyone else's account. This page works only this once.</p>
@@ -11,8 +12,9 @@
         <div class="field"><label for="f-email">Email address</label>
           <input id="f-email" type="email" name="email" value="{{ email }}" autocomplete="username" required></div>
         <div class="field"><label for="f-password">Password</label>
-          <input id="f-password" type="password" name="password" autocomplete="new-password" minlength="{{ min }}" required aria-describedby="h-password" data-min-length="{{ min }}">
-          <span class="hint" id="h-password">At least {{ min }} characters. It is stored only in a scrambled form that cannot be read back.</span></div>
+          <input id="f-password" type="password" name="password" autocomplete="new-password" minlength="{{ min }}" required aria-describedby="rules-password" data-rules="#rules-password">
+          {{ ui.password_rules("rules-password", min) }}
+          <span class="hint">It is stored only in a scrambled form that cannot be read back.</span></div>
         <div class="field"><label for="f-again">The password again</label>
           <input id="f-again" type="password" name="again" autocomplete="new-password" required></div>
         <button type="submit" class="block">Create the administrator account</button>

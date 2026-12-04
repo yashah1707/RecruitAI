@@ -227,6 +227,31 @@ def _local_day(moment) -> date | None:
     return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).astimezone().date()
 
 
+def form_lists_no_posts(application: Application) -> bool:
+    """The applicant's own form lists no post held. The form asks for every post, each with its dates, so an empty
+    list is the applicant saying they have none. (An HR upload or a Google Form has no such list.)"""
+    record = application.form_details
+    return isinstance(record, dict) and "experience" in record and not record["experience"]
+
+
+def no_teaching_experience(application: Application, teaching_starts: list) -> str | None:
+    """Why there is no teaching experience to count, or None. `teaching_starts`: the start of each teaching post
+    read from the resume (None where undated). The user's decision (2026-11-30): nothing is asked; it counts as 0.
+
+    "resume": the resume lists no teaching post. "form": it lists only undated ones, and the form lists no post."""
+    if any(teaching_starts):
+        return None  # dated posts are counted
+    if not teaching_starts:
+        return "resume"
+    return "form" if form_lists_no_posts(application) else None
+
+
+NO_TEACHING_IN_WORDS = {
+    "resume": "No teaching posts found in the resume: counted as 0",
+    "form": "The application form lists no post held: counted as 0",
+}
+
+
 def build_facts(session: Session, application: Application, as_of: date | None = None) -> Facts:
     """Everything the engine may use for one application, read from the database. `as_of` stands in for today."""
     from backend import settings
@@ -267,6 +292,9 @@ def build_facts(session: Session, application: Application, as_of: date | None =
     for x in rows(CandidateExperience):
         f.posts.append(Post(kind=x.experience_type, designation=x.designation_held, start=parse_period(x.start_stated),
                             end=parse_period(x.end_stated), is_current=x.is_current))
+    if f.stated_teaching_years is None and no_teaching_experience(
+            application, [p.start for p in f.posts if p.kind == "TEACHING"]) == "form":
+        f.stated_teaching_years = 0.0  # undated posts the applicant says were not posts held: none to count
     later = 0
     for p in rows(CandidatePublication):
         if f.cut_off and p.year is not None and p.year > f.as_of.year:

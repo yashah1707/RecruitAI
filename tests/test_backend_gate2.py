@@ -12,8 +12,8 @@ import pytest
 from openpyxl import load_workbook
 from sqlalchemy import select
 
-from backend import gate1, gate2, states
-from backend.assessor_service import assess_application, assess_opening, latest_evaluation
+from backend import assessor_service, gate1, gate2, states
+from backend.assessor_service import assess_application, latest_evaluation
 from backend.export import CANDIDATE_COLUMNS, opening_workbook
 from backend.models import Application, CandidateQualification, EvaluationResult, HrDecision, ReviewEdit
 from backend.reader_service import read_application
@@ -40,7 +40,8 @@ def _assessed(session, tmp_path, result=None, **opening_fields) -> Application:
     o = _opening(session, **{"school_id": "SCH-013", "discipline_group": "GENERAL", **opening_fields})
     a = _application(session, tmp_path, category="General", differently_abled=False, study_leave_taken=False)
     a.opening_id, a.school_id, a.applied_designation = o.opening_id, o.school_id, o.designation
-    read_application(session, a, FakeProvider(script=[result or _clean_result()]))
+    with assessor_service.held():  # assessed below on the fixed day TODAY, so results do not depend on the clock
+        read_application(session, a, FakeProvider(script=[result or _clean_result()]))
     assert a.status == states.EXTRACTED
     assess_application(session, a, TODAY)
     session.commit()
@@ -157,8 +158,7 @@ def test_sent_back_for_correction_the_named_fields_reopen_and_the_next_assessmen
     assert flags[0].reasons == ["Returned by HR for correction after the assessment."]
 
     gate1.save_review(session, a, {"net_set_status": "NET"}, set())
-    assert a.status == states.EXTRACTED
-    assert assess_opening(session, a.opening_id, TODAY) == {"SHORTLISTED": 1}
+    assert a.status == states.SHORTLISTED  # the correction saved, it is assessed again at once (2026-11-27)
     evaluations = session.scalars(select(EvaluationResult).order_by(EvaluationResult.evaluation_id)).all()
     assert [e.outcome for e in evaluations] == ["NOT_ELIGIBLE", "SHORTLISTED"]  # the first is kept, not rewritten
     assert latest_evaluation(session, a.application_id).outcome == "SHORTLISTED"
@@ -177,7 +177,7 @@ def test_the_bachelors_marks_can_be_entered_when_the_class_was_not_on_the_resume
     ug = session.scalars(select(CandidateQualification).where(CandidateQualification.degree_level == "UG")).one()
     assert ug.marks_pct == 64.5
     assert session.scalars(select(ReviewEdit).where(ReviewEdit.field == "ug_marks_pct")).one().action == "ENTERED"
-    assert assess_application(session, a, TODAY).outcome == "SHORTLISTED"  # First Class in one degree (AICTE cl. 5.1(a))
+    assert a.status == states.SHORTLISTED  # assessed again at once: First Class in one degree (AICTE cl. 5.1(a))
 
 
 def test_looking_at_the_form_does_not_add_a_degree_row_and_saving_does(session, tmp_path):
@@ -196,8 +196,8 @@ def test_looking_at_the_form_does_not_add_a_degree_row_and_saving_does(session, 
 def test_sent_back_for_reassessment_as_it_stands(session, tmp_path):
     a = _assessed(session, tmp_path)
     gate2.return_for_reassessment(session, a)
-    assert a.status == states.EXTRACTED and a.transitions[-1].note == "gate2: returned for re-assessment"
-    assert assess_application(session, a, TODAY).outcome == "SHORTLISTED"
+    assert a.status == states.SHORTLISTED  # returned, and assessed again at once
+    assert "gate2: returned for re-assessment" in [t.note for t in a.transitions]
     assert len(session.scalars(select(EvaluationResult)).all()) == 2
 
 
@@ -211,13 +211,14 @@ def test_moving_an_assessed_application_takes_the_new_openings_post_and_rules_an
     assert a.status == states.RE_CATEGORISED  # filed as a Professor applicant: no Ph.D., so only a lower post is met
     target = _opening(session, school_id="SCH-008", discipline_group="ENGINEERING_TECHNOLOGY", designation="ASSISTANT_PROFESSOR")
     intake.move_application(session, a, target)
-    assert (a.opening_id, a.school_id, a.applied_designation, a.status) == (target.opening_id, "SCH-008", "ASSISTANT_PROFESSOR", states.EXTRACTED)
-    assert a.transitions[-1].note == f"moved to {target.reference}; to be assessed again"
+    # assessed again at once, under the new opening's post and rules
+    assert (a.opening_id, a.school_id, a.applied_designation, a.status) == (target.opening_id, "SCH-008", "ASSISTANT_PROFESSOR", states.SHORTLISTED)
+    assert f"moved to {target.reference}; to be assessed again" in [t.note for t in a.transitions]
     moved = session.scalars(select(ReviewEdit).where(ReviewEdit.field == "opening")).one()
     assert (moved.action, moved.new_value) == ("MOVED", target.reference)
     assert [d.action for d in gate2.decisions(session, a.application_id)] == ["RETURNED"]
-    d = assess_application(session, a, TODAY)
-    assert d.outcome == "SHORTLISTED" and d.rule_version == "AICTE-DEGREE-2019"  # First Class in both degrees
+    d = latest_evaluation(session, a.application_id)
+    assert d.outcome == "SHORTLISTED" and d.details["rule_version"] == "AICTE-DEGREE-2019"  # First Class in both degrees
     assert [e.outcome for e in session.scalars(select(EvaluationResult).order_by(EvaluationResult.evaluation_id))] == ["RE_CATEGORISED", "SHORTLISTED"]
 
 
@@ -272,7 +273,7 @@ def test_moving_from_the_pages(client, engine, tmp_path):
     page = client.get(f"/hr/applications/{app_id}").text
     assert "Filed under the wrong post?" in page and f'value="{target}"' in page
     moved = client.post(f"/hr/applications/{app_id}/move", data={"opening_id": target}).text
-    assert f"Moved to OPN-{target:05d}" in moved and "An earlier assessment was sent back" in moved
+    assert f"Moved to OPN-{target:05d}" in moved and "Waiting for your decision" in moved  # assessed again at once
     assert "Choose an opening" in client.post(f"/hr/applications/{app_id}/move", data={"opening_id": 999999}).text
     back = client.post(f"/hr/openings/{target}/move-all", data={"target_id": opening_id}).text
     assert f"Moved 1 application(s) to OPN-{opening_id:05d}." in back
@@ -310,14 +311,15 @@ def test_the_workbook_has_the_sheets_hr_knows_keyed_by_reference_in_order_of_rec
     second.opening_id = first.opening_id
     other_person = _clean_result()
     other_person.email = "another.exampleton@example.org"
-    read_application(session, second, FakeProvider(script=[other_person]))
+    with assessor_service.held():  # assessed below, on the test's own day
+        read_application(session, second, FakeProvider(script=[other_person]))
     assess_application(session, second, TODAY)
     gate2.override(session, first, "SHORTLISTED", "ASSISTANT_PROFESSOR", "NET certificate seen in original.")
     session.commit()
 
     wb = load_workbook(io.BytesIO(opening_workbook(session, first.opening, STATE_LABELS)))
     assert wb.sheetnames == ["candidates", "education", "publications", "seminars_workshops", "teaching_skills", "experience",
-                             "patents_awards_projects", "guidance_memberships", "contact_details", "assessment_checks", "how_to_read"]
+                             "patents_awards_projects", "guidance_memberships", "contact_details", "assessment_checks", "interviews", "how_to_read"]
     candidates = _sheet(wb, "candidates")
     assert tuple(candidates[0]) == CANDIDATE_COLUMNS and "rank" not in CANDIDATE_COLUMNS and "score" not in CANDIDATE_COLUMNS
     assert [c["reference"] for c in candidates] == [first.reference, second.reference]
@@ -413,10 +415,9 @@ def test_sending_back_from_the_page_reopens_the_fields_and_hides_the_old_assessm
     assert "Tick at least one field to correct." in nothing
     back = client.post(f"/hr/applications/{app_id}/return", data={"how": "correct", "fields": ["net_set_status"]}).text
     assert "Fields to check (2)" in back and "An earlier assessment was sent back" in back and "Your decision" not in back
-    client.post(f"/hr/applications/{app_id}/review", data={"f_net_set_status": "NET"})
-    assert "Assess 1 read application(s)" in client.get(f"/hr/openings/{opening_id}").text
-    again = client.post(f"/hr/openings/{opening_id}/assess").text
-    assert "1 meet the post applied for" in again
+    again = client.post(f"/hr/applications/{app_id}/review", data={"f_net_set_status": "NET"}).text
+    assert "Waiting for your decision" in again  # saved, and assessed again at once: nothing to press
+    assert "Assess 1 read application(s)" not in client.get(f"/hr/openings/{opening_id}").text
     assert "Sent back" in client.get(f"/hr/applications/{app_id}").text  # the history of this gate
 
 
@@ -426,7 +427,7 @@ def test_the_excel_download_is_a_workbook_named_for_the_opening(client, engine, 
     assert r.status_code == 200 and "spreadsheetml" in r.headers["content-type"]
     assert f'OPN-{opening_id:05d}.xlsx' in r.headers["content-disposition"]
     assert load_workbook(io.BytesIO(r.content))["candidates"].max_row == 2
-    assert "Download as Excel" in client.get(f"/hr/openings/{opening_id}").text
+    assert f"/hr/openings/{opening_id}/export.xlsx" in client.get(f"/hr/openings/{opening_id}").text  # in "Print or download"
     assert client.get("/hr/openings/999999/export.xlsx").status_code == 404
 
 
@@ -456,9 +457,11 @@ def test_each_kind_of_open_point_names_its_field(session, tmp_path, change, fiel
     o = _opening(session, school_id="SCH-013", discipline_group="GENERAL")
     a = _application(session, tmp_path, category="General", differently_abled=False, study_leave_taken=False)
     a.opening_id, a.school_id = o.opening_id, o.school_id
-    read_application(session, a, FakeProvider(script=[r]))
+    with assessor_service.held():  # assessed below, on the test's own day
+        read_application(session, a, FakeProvider(script=[r]))
     if a.status == states.PENDING_REVIEW:  # the SET without a State stops at Gate 1 first; a person leaves it empty
-        gate1.save_review(session, a, {}, {f.name for f in gate1.flagged_fields(session, a)})
+        with assessor_service.held():
+            gate1.save_review(session, a, {}, {f.name for f in gate1.flagged_fields(session, a)})
     assess_application(session, a, TODAY)
     assert a.status == states.MANUAL_REVIEW
     assert gate2.fields_that_would_settle(latest_evaluation(session, a.application_id)) == fields
@@ -484,7 +487,8 @@ def test_a_field_can_be_reopened_before_assessment_from_the_page(client, engine,
         o = _opening(s, school_id="SCH-013", discipline_group="GENERAL")
         a = _application(s, tmp_path, category="General", differently_abled=False, study_leave_taken=False)
         a.opening_id = o.opening_id
-        read_application(s, a, FakeProvider(script=[_clean_result()]))
+        with assessor_service.held():  # assessed below, on the test's own day
+            read_application(s, a, FakeProvider(script=[_clean_result()]))
         s.commit()
         app_id, opening_id = a.application_id, o.opening_id
     page = client.get(f"/hr/applications/{app_id}").text
@@ -493,5 +497,5 @@ def test_a_field_can_be_reopened_before_assessment_from_the_page(client, engine,
     assert "Fields to check (1)" in opened and 'name="f_marks_pct"' in opened and 'value="68.4"' in opened
     client.post(f"/hr/applications/{app_id}/review", data={"f_marks_pct": "58.4"})
     assert client.get(f"/applications/{app_id}").json()["extracted"]["marks_pct"] == 58.4
-    listing = client.get(f"/hr/openings/{opening_id}").text
+    listing = client.get(f"/hr/openings/{opening_id}/settings").text
     assert f"http://testserver/apply/{opening_id}" in listing  # the whole link, ready to copy

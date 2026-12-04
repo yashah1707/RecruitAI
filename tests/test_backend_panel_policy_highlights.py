@@ -18,7 +18,6 @@ from backend.assessor_service import latest_evaluation
 from backend.models import (
     Application,
     CandidateQualification,
-    CandidateResearchProfile,
     InstitutionMaster,
     PasswordReset,
     UniversityPolicyRule,
@@ -66,25 +65,30 @@ def test_each_level_is_offered_only_its_own_actions(web, engine, tmp_path):
 
     _sign_in(web, viewer)
     page, listing = web.get(f"/hr/applications/{app_id}").text, web.get(f"/hr/openings/{opening_id}").text
+    settings_page = web.get(f"/hr/openings/{opening_id}/settings").text
     assert "Approve as assessed" not in page and not any(x in page for x in edit_only)
     assert "Your account may not decide it." in page and "What the reader found" in page  # everything can still be read
-    assert upload not in listing and "Edit this opening" not in listing and "may view this opening but not change it" in listing
+    assert upload not in settings_page and "Edit the details" not in settings_page and "may view this opening but not change it" in listing
     assert "Waiting for a decision" in listing and ">Decide<" not in listing
 
     _sign_in(web, editor)
     page, listing = web.get(f"/hr/applications/{app_id}").text, web.get(f"/hr/openings/{opening_id}").text
     assert all(x in page for x in edit_only) and "Approve as assessed" not in page and "Your account may not decide it." in page
-    assert upload in listing and "Edit this opening" in listing
+    settings_page = web.get(f"/hr/openings/{opening_id}/settings").text
+    assert upload in settings_page and "Edit the details" in settings_page
 
     _sign_in(web, approver)
     page = web.get(f"/hr/applications/{app_id}").text
     assert "Approve as assessed" in page and all(x in page for x in edit_only)
     web.post(f"/hr/applications/{app_id}/approve")
-    assert 'name="draft_id"' in web.get(f"/hr/openings/{opening_id}/emails").text
+    assert 'value="approve"' in web.get(f"/hr/openings/{opening_id}/emails").text  # now the Letters page, for this opening
     _sign_in(web, editor)
     emails_page, decided = web.get(f"/hr/openings/{opening_id}/emails").text, web.get(f"/hr/applications/{app_id}").text
-    assert 'name="draft_id"' not in emails_page and "may read these letters but not approve them" in emails_page
-    assert "may read this letter but not change or approve it" in decided and "Reopen this decision" not in decided
+    assert 'value="approve"' not in emails_page and "may read these letters but not approve them" in emails_page
+    assert "Reopen this decision" not in decided and "Read and approve" not in decided
+    import re
+    letter = web.get(re.search(r'href="(/hr/letters/\d+\?back=[^"]*)"', decided).group(1).replace("&amp;", "&")).text
+    assert "may change this letter but not approve it" in letter and 'value="approve"' not in letter
 
 
 # --- a forgotten password ----------------------------------------------------
@@ -135,8 +139,10 @@ def test_the_forgotten_password_pages_answer_alike_for_any_address_and_mail_only
     said = "If there is an account with that address"
     assert said in unknown and said in known and len(sent) == 1
     to_address, subject, body = sent[0]
-    # To the account's own address even in test mode: a reset link must not land in a shared test mailbox.
-    assert to_address == hr.email and "choose a new password" in subject and PASSWORD not in body
+    # Test mode: to the test address like every email (the user's rule, 2026-12-04), naming whom it was for.
+    assert to_address == "catch-all@example.org" and f"would go to {hr.email}" in subject
+    assert "choose a new password" in subject and PASSWORD not in body
+    assert "Test mode: it goes to the test mailbox" in web.get("/forgot?sent=1").text
     link = re.search(r"http://testserver(/reset/\S+)", body).group(1)
     assert "Choose a new password" in web.get(link).text
     assert "The two passwords are not the same." in web.post(link, data={"new": OTHER_PASSWORD, "again": "something-else-9"}).text
@@ -162,9 +168,12 @@ def test_until_the_university_decides_the_panel_is_not_shown_contact_details_or_
     assert {k for k, v in views.interviewer_visibility(session).items() if v} == {"personal.contact", "qualifications.*"}
 
 
-def test_an_interviewer_sees_only_short_listed_candidates_of_its_school_and_only_the_permitted_parts(web, engine, tmp_path):
+def test_an_interviewer_sees_only_short_listed_candidates_of_its_panels_and_only_the_permitted_parts(web, engine, tmp_path):
+    from backend import interviews
+    from backend.models import JobOpening
+
     ids = _two_schools(engine, tmp_path)
-    (_, science_app), (_, computing_app) = ids["science"], ids["computing"]
+    (science_opening, science_app), (_, computing_app) = ids["science"], ids["computing"]
     with Session(engine) as s:
         science = s.get(Application, science_app)
         undecided = _assessed(s, tmp_path, _other_person(), school_id=SCIENCE)  # in the school, but HR has not decided
@@ -174,8 +183,17 @@ def test_an_interviewer_sees_only_short_listed_candidates_of_its_school_and_only
         gate2.approve(s, s.get(Application, computing_app))
         s.commit()
         undecided_id, refused_id = undecided.application_id, refused.application_id
-        panel = _account(s, "Indu Interviewer", "INTERVIEWER", [(SCIENCE, None, "VIEW")])
+        panel = _account(s, "Indu Interviewer", "INTERVIEWER")
         admin = _account(s, "Asha Admin", "UNIVERSITY_ADMIN")
+        s.expire_on_commit = False
+
+    _sign_in(web, panel)  # a school grant alone shows an interviewer nothing now: the panel decides
+    assert f"APP-{science_app:06d}" not in web.get("/interview").text
+    assert web.get(f"/interview/applications/{science_app}").status_code == 404
+    with Session(engine) as s:
+        interviews.add_to_panel(s, s.get(JobOpening, science_opening), panel.user_id, "user:hr")
+        s.commit()
+    with Session(engine) as s:
         hr_admin = _account(s, "Hari HR", "HR_ADMIN")
 
     _sign_in(web, panel)
@@ -310,7 +328,9 @@ def test_the_criteria_pages(client, web, engine, tmp_path):
         admin = _account(s, "Hari HR", "HR_ADMIN")
         school_hr = _account(s, "Sara School", "SCHOOL_HR", [(SCIENCE, None, "APPROVE")])
     _sign_in(web, school_hr)
-    assert web.get("/hr/policy").status_code == 403 and web.get("/hr/dashboard").status_code == 403
+    assert web.get("/hr/policy").status_code == 403
+    # the old dashboard address leads to Reports, which shows only this account's own openings
+    assert web.get("/hr/dashboard").url.path == "/hr/reports"
     assert web.post("/hr/policy/rules", data={"designation": "ASSISTANT_PROFESSOR", "criterion": "PHD_REQUIRED"}).status_code == 403
     _sign_in(web, admin)
     page = web.get("/hr/policy").text
@@ -326,7 +346,7 @@ def test_the_criteria_pages(client, web, engine, tmp_path):
         opening_id, app_id = a.opening_id, a.application_id
     record = web.get(f"/hr/applications/{app_id}").text
     assert "The university's own criteria, for Assistant Professor" in record and "68.4 against 70" in record
-    assert "cannot make eligible" in record and "Approve as assessed" in record
+    assert "cannot make an ineligible candidate eligible" in record and "Approve as assessed" in record
     assert "University criteria: 1 not met" in web.get(f"/hr/openings/{opening_id}").text
     with Session(engine) as s:
         policy_id = s.scalars(select(UniversityPolicyRule.policy_id)).one()
@@ -355,15 +375,19 @@ def test_the_dashboard_counts_by_school_opening_and_channel_and_names_no_one(web
         assert d["totals"]["applications"] == 3 and d["channels"] == {"WEB_FORM": 3} and len(d["openings"]) == 3
         admin = _account(s, "Hari HR", "HR_ADMIN")
     _sign_in(web, admin)
-    page = web.get("/hr/dashboard").text
-    assert "University dashboard" in page and "All schools" in page and "Application form" in page
-    assert "Exampleton" not in page and "Synthetic" not in page and "example.org" not in page
-    # The dashboard is an administrator's first page; the openings list is one link away.
+    page = web.get("/hr/dashboard")  # the old address: the counts are on Reports now
+    assert page.url.path == "/hr/reports" and "Across the university" in page.text and "All schools" in page.text
+    assert "Application form" in page.text and "Reserved posts" in page.text
+    assert "Exampleton" not in page.text and "Synthetic" not in page.text and "example.org" not in page.text
+    # Home is every staff account's first page: what waits for them, and their openings, one link from the full list.
     first = web.get("/?msg=hello")
-    assert first.url.path == "/hr/dashboard" and "University dashboard" in first.text and "hello" in first.text
-    assert 'href="/hr/openings"' in first.text and "Reading queue" in web.get("/hr/openings").text
+    assert first.url.path == "/" and "Waiting for you" in first.text and "hello" in first.text
+    assert "Application to decide" in first.text and 'href="/hr/openings"' in first.text
+    assert "Reading queue" in web.get("/hr/openings").text
     with Session(engine) as s:
         school_hr = _account(s, "Sara School", "SCHOOL_HR", [(SCIENCE, None, "VIEW")])
     _sign_in(web, school_hr)
-    own = web.get("/")  # an account tied to a school has no university-wide dashboard: it starts on its openings
-    assert own.url.path == "/" and "Reading queue" in own.text and web.get("/hr/dashboard").status_code == 403
+    own = web.get("/")  # a view-only account sees its openings, and nothing it may not do is offered as waiting for it
+    assert own.url.path == "/" and "Your openings" in own.text and "to decide" not in own.text
+    theirs = web.get("/hr/reports").text  # counts over its own school only
+    assert "Over the openings you may see" in theirs and "Computing" not in theirs.split("By channel")[0]

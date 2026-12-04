@@ -10,6 +10,7 @@ from datetime import date
 import pytest
 from sqlalchemy import select
 
+from backend import assessor_service
 from backend import emails, gate2, intake, settings, states
 from backend.assessor_service import assess_application, latest_evaluation
 from backend.models import Department, EvaluationResult
@@ -41,7 +42,10 @@ def _no_mail_server(monkeypatch):
 def test_the_title_department_and_closing_date_of_an_opening_can_be_corrected(session, tmp_path):
     a = _assessed(session, tmp_path)
     o = a.opening
-    counts = intake.update_opening(session, o, discipline_group=o.discipline_group, department_name="  English   Literature ",
+    from tests.test_backend_intake import _department
+
+    counts = intake.update_opening(session, o, discipline_group=o.discipline_group,
+                                   department_id=_department(session, o.school_id, "English Literature"),
                                    title="Assistant Professor, English", closing_date=date(2026, 12, 31), today=TODAY)
     assert counts == {"reassess": 0, "decided": 0}  # the rules did not change, so no assessment is disturbed
     assert (o.title, o.department.name, o.closing_date) == ("Assistant Professor, English", "English Literature", date(2026, 12, 31))
@@ -60,12 +64,12 @@ def test_changing_the_rule_set_sets_aside_assessments_not_yet_decided_and_keeps_
 
     counts = intake.update_opening(session, o, discipline_group="ENGINEERING_TECHNOLOGY")
     assert counts == {"reassess": 1, "decided": 1}
-    assert undecided.status == states.EXTRACTED and decided.status == states.HR_APPROVED
-    assert undecided.transitions[-1].note == f"rule set of {o.reference} changed from GENERAL to ENGINEERING_TECHNOLOGY; to be assessed again"
+    # assessed again at once under the new rules; HR's decision on the other is kept
+    assert undecided.status == states.SHORTLISTED and decided.status == states.HR_APPROVED
+    assert f"rule set of {o.reference} changed from GENERAL to ENGINEERING_TECHNOLOGY; to be assessed again" in [t.note for t in undecided.transitions]
+    assert latest_evaluation(session, undecided.application_id).details["rule_version"].startswith("AICTE")
     assert [d.action for d in gate2.decisions(session, undecided.application_id)] == ["RETURNED"]
 
-    again = assess_application(session, undecided, TODAY)
-    assert again.rule_version == "AICTE-DEGREE-2019"
     kept = [e.details["rule_version"] for e in session.scalars(select(EvaluationResult).where(
         EvaluationResult.application_id == undecided.application_id).order_by(EvaluationResult.evaluation_id))]
     assert kept == ["UGC-2018-AMD2-2023", "AICTE-DEGREE-2019"]  # the earlier finding is history, not erased
@@ -78,7 +82,8 @@ def _assessed_into(session, tmp_path, opening):
 
     a = _application(session, tmp_path, category="General", differently_abled=False, study_leave_taken=False)
     a.opening_id, a.school_id, a.applied_designation = opening.opening_id, opening.school_id, opening.designation
-    read_application(session, a, FakeProvider(script=[_other_person()]))
+    with assessor_service.held():  # assessed below, on the test's own day
+        read_application(session, a, FakeProvider(script=[_other_person()]))
     assess_application(session, a, TODAY)
     session.commit()
     return a
@@ -105,13 +110,13 @@ def test_a_closed_opening_can_be_reopened(session):
 def test_editing_from_the_pages(client, engine, tmp_path):
     app_id, opening_id = _assessed_on_server(engine, tmp_path)
     form = client.get(f"/hr/openings/{opening_id}/edit").text
-    assert "1 assessed application(s) will be set aside" in form and "The school and the post cannot be changed here" in form
-    assert f"/hr/openings/{opening_id}/edit" in client.get(f"/hr/openings/{opening_id}").text
+    assert "1 assessed application(s) not yet decided will be assessed again under the new rules" in form and "The school and the post cannot be changed here" in form
+    assert f"/hr/openings/{opening_id}/edit" in client.get(f"/hr/openings/{opening_id}/settings").text
     bad = client.post(f"/hr/openings/{opening_id}/edit", data={"discipline_group": "GENERAL", "closing_date": "not-a-date", "title": "Kept"})
     assert bad.history[0].status_code == 303 and "Enter a valid date." in bad.text and 'value="Kept"' in bad.text
     done = client.post(f"/hr/openings/{opening_id}/edit", data={"discipline_group": "SCIENCE_HUMANITIES", "title": "Physics", "closing_date": "2026-12-31"}).text
-    assert "Opening updated. The rule set changed, so 1 assessed application(s) were set aside" in done
-    assert "31-12-2026" in done and "Assess 1 read application(s)" in done
+    assert "Opening updated. The rule set changed, so 1 application(s) not yet decided were assessed again" in done
+    assert "31-12-2026" in done and "Assess 1 read application(s)" not in done  # nothing left to press
     closed = client.post(f"/hr/openings/{opening_id}/close").text
     assert "Reopen this opening" in closed
     assert "Close this opening" in client.post(f"/hr/openings/{opening_id}/reopen").text
@@ -172,8 +177,8 @@ def test_one_refused_letter_does_not_stop_the_others_and_test_mode_sends_only_co
     monkeypatch.setattr(settings, "EMAIL_REDIRECT_TO", "catch-all@example.org")
     box = Outbox()
     counts = emails.approve_and_send(session, [drafts[0]], box)
-    assert counts["test_copies"] == 1 and box.sent[0][0] == "catch-all@example.org" and drafts[0].status == "APPROVED"
-    assert first.status == states.HR_APPROVED  # a test copy informs no candidate
+    assert counts["test_copies"] == 1 and box.sent[0][0] == "catch-all@example.org" and drafts[0].status == "SENT"
+    assert first.status == states.CONTACTED  # in test mode the app carries on as if the candidate had been told
 
 
 def test_the_emails_page_lists_every_letter_to_be_read_and_approves_only_what_is_ticked(client, engine, tmp_path):
@@ -188,10 +193,12 @@ def test_the_emails_page_lists_every_letter_to_be_read_and_approves_only_what_is
         s.commit()
         foreign = emails.active_draft(s, other.application_id).draft_id
     page = client.get(f"/hr/openings/{opening_id}/emails").text
-    assert "No mail server is configured" in page and page.count('name="draft_id"') == 1  # only the complete letter can be ticked
+    # The opening's letters are the Letters page for this opening (clean-up step 3): every letter can be ticked to be
+    # discarded; only a complete one is approved when ticked (below, "1 left as they were").
+    assert "No mail server is configured" in page and page.count('name="draft_id"') == 3
     assert "The reason is still to be written" in page and "No address." in page
-    assert "outcome of screening" in page and '<pre class="letter">' in page  # each letter can be opened and read here
-    assert f"/hr/openings/{opening_id}/emails" in client.get(f"/hr/openings/{opening_id}").text
+    assert "outcome of screening" in page and f'href="/hr/letters/{ids[0]}?back=' in page  # each letter opens on its own page
+    assert f"/hr/letters?opening={opening_id}&with_sent=1" in client.get(f"/hr/openings/{opening_id}").text
 
     nothing = client.post(f"/hr/openings/{opening_id}/emails", data={}).text
     assert "Nothing was ticked." in nothing

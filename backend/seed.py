@@ -2,9 +2,12 @@
 
 Transcribed from Sections 5.3 and 7.3 of the design document. These are seed
 values for configuration tables, not constants: HR has yet to confirm the
-school list (Section 7.4), and correcting it is an edit to these rows.
+school list (Section 7.4). Once loaded, schools are kept by the university
+administrator on the Schools page (backend/schools.py).
 
-Idempotent: running it again updates existing rows and adds missing ones.
+Idempotent: running it again updates the regulators and adds missing schools
+and institutions. A school that already exists is left alone, so a change made
+on the Schools page is not undone.
 """
 
 from __future__ import annotations
@@ -74,15 +77,11 @@ def seed_reference_data(session: Session) -> dict[str, int]:
     session.flush()
 
     for school_id, name, faculty, regulator, overlay, note in SCHOOLS:
-        row = session.get(School, school_id) or School(school_id=school_id)
-        row.name, row.faculty = name, faculty
-        row.regulator_id, row.overlay_regulator_id = regulator, overlay
-        row.confirmation_note = note
-        if row.is_hiring_unit is None:
-            row.is_hiring_unit = True
-        if row.login_required is None:
-            row.login_required = True
-        session.add(row)
+        if session.get(School, school_id) is not None:
+            continue  # the administrator's to change now
+        session.add(School(school_id=school_id, name=name, faculty=faculty, regulator_id=regulator,
+                           overlay_regulator_id=overlay, confirmation_note=note, is_hiring_unit=True,
+                           login_required=True))
     session.flush()
 
     # Added if missing, and otherwise left alone: HR may have changed a tier.

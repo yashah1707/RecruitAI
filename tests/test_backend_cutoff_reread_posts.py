@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import select
 
 from app.result_cache import ResultCache
+from backend import assessor_service
 from backend import gate1, gate2, intake, jobs, states
 from backend.assessor_service import _details, assess_application, latest_evaluation
 from backend.engine.decision import FAIL, MANUAL_REVIEW, PASS, SHORTLISTED, UNKNOWN, decide
@@ -149,7 +150,8 @@ def test_changing_the_date_in_force_sets_aside_assessments_not_yet_decided(sessi
     # A closing date still ahead leaves the count on the day of assessment: nothing is disturbed.
     assert intake.update_opening(session, o, closing_date=date(2026, 12, 31), **same) == {"reassess": 0, "decided": 0}
     assert a.status == states.SHORTLISTED
-    counts = intake.update_opening(session, o, closing_date=date(2026, 12, 31), eligibility_date=date(2026, 7, 1), **same)
+    with assessor_service.held():  # assessed below on the test's own day, to see which date it counts to
+        counts = intake.update_opening(session, o, closing_date=date(2026, 12, 31), eligibility_date=date(2026, 7, 1), **same)
     assert counts == {"reassess": 1, "decided": 0} and a.status == states.EXTRACTED
     assert a.transitions[-1].note == f"date eligibility is counted on changed for {o.reference}; to be assessed again"
     assert assess_application(session, a, TODAY).as_of == date(2026, 7, 1)
@@ -179,7 +181,8 @@ def test_a_resume_read_again_is_put_to_the_model_afresh_and_the_new_reading_repl
     a = _application(session, tmp_path, category="General", differently_abled=False, study_leave_taken=False)
     a.opening_id, a.school_id = o.opening_id, o.school_id
     first = FakeProvider(script=[_clean_result()], cache_model_id="fake")
-    read_application(session, a, first, cache)
+    with assessor_service.held():  # assessed below, on the test's own day
+        read_application(session, a, first, cache)
     assess_application(session, a, TODAY)
     assert (a.status, a.extracted.net_set_status, cache.count()) == (states.SHORTLISTED, "NET", 1)
 
@@ -192,7 +195,8 @@ def test_a_resume_read_again_is_put_to_the_model_afresh_and_the_new_reading_repl
     session.commit()
 
     second = FakeProvider(script=[_no_net()], cache_model_id="fake")
-    ran = jobs.run_due_jobs(session, second, cache)
+    with assessor_service.held():  # assessed below, on the test's own day
+        ran = jobs.run_due_jobs(session, second, cache)
     assert len(ran) == 1 and second.calls == 1  # the stored result of the first reading was not served
     session.refresh(a)
     assert (a.status, a.extracted.net_set_status, a.category) == (states.EXTRACTED, "NONE", "General")
@@ -232,11 +236,12 @@ def test_post_dates_can_be_narrowed_and_a_post_added_and_the_assessment_is_done_
     before = latest_evaluation(session, a.application_id).details["experience_years"]
     post = _only_post(session, a)
     k = post.experience_id
-    n = gate1.save_posts(session, a, {
-        f"kind_{k}": "TEACHING", f"start_{k}": "07-2018", f"current_{k}": "yes",
-        "new_designation": "Lecturer", "new_employer": "Placeholder Polytechnic", "kind_new": "TEACHING",
-        "start_new": "2015", "end_new": "30/06/2018",
-    })
+    with assessor_service.held():  # assessed below, on the test's own day
+        n = gate1.save_posts(session, a, {
+            f"kind_{k}": "TEACHING", f"start_{k}": "07-2018", f"current_{k}": "yes",
+            "new_designation": "Lecturer", "new_employer": "Placeholder Polytechnic", "kind_new": "TEACHING",
+            "start_new": "2015", "end_new": "30/06/2018",
+        })
     assert n == 2 and (post.start_stated, post.end_stated, post.is_current) == ("2018-07", None, True)
     added = session.scalars(select(CandidateExperience).where(
         CandidateExperience.application_id == a.application_id, CandidateExperience.experience_id != k)).one()
@@ -283,7 +288,8 @@ def test_a_post_marked_other_is_no_longer_counted(session, tmp_path):
     r.teaching_years_raw.value = r.teaching_years_raw.evidence = None  # no stated total to fall back on
     a = _assessed(session, tmp_path, r)
     k = _only_post(session, a).experience_id
-    gate1.save_posts(session, a, {f"kind_{k}": "OTHER", f"start_{k}": "2018", f"current_{k}": "yes"})
+    with assessor_service.held():  # assessed below, on the test's own day
+        gate1.save_posts(session, a, {f"kind_{k}": "OTHER", f"start_{k}": "2018", f"current_{k}": "yes"})
     assert _details(assess_application(session, a, TODAY))["experience_years"] == {"low": 0.0, "high": 0.0}
 
 
@@ -316,7 +322,8 @@ def test_the_application_page_offers_both_and_reports_what_was_done(client, engi
     bad = client.post(f"/hr/applications/{app_id}/posts", data={f"kind_{k}": "TEACHING", f"start_{k}": "sometime"}).text
     assert "Not saved. Post 1: From: write the date as" in bad and "Your decision" in bad
     done = client.post(f"/hr/applications/{app_id}/posts", data={f"kind_{k}": "TEACHING", f"start_{k}": "07-2018", f"current_{k}": "yes"}).text
-    assert "Saved 1 post(s). The earlier assessment is set aside" in done and "07-2018" in done and "2018-07" not in done and "Your decision" not in done
+    assert "Saved 1 post(s). The application was assessed again with them." in done and "07-2018" in done and "2018-07" not in done
+    assert "Waiting for your decision" in done  # assessed again at once, so a decision is due again
     assert "Post 1: type and dates" in done
 
     again = client.post(f"/hr/applications/{app_id}/read-again").text
@@ -354,5 +361,5 @@ def test_the_eligibility_date_is_set_shown_and_acted_on_from_the_opening_pages(c
     assert 'name="eligibility_date"' in form and 'value="2020-01-01"' in form
     moved = client.post(f"/hr/openings/{opening_id}/edit", data={"discipline_group": "GENERAL", "closing_date": "2020-01-01",
                                                                  "eligibility_date": "2019-06-30"}).text
-    assert "The date eligibility is counted on changed, so 1 assessed application(s) were set aside" in moved
+    assert "The date eligibility is counted on changed, so 1 application(s) not yet decided were assessed again" in moved
     assert "30-06-2019" in moved and "the eligibility date set for this opening" in moved

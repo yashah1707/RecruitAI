@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Home · RecruitAI{% endblock %}
+{% block content %}
+{% call ui.page_head("Home", "What is waiting for you, as on " ~ (today|ddmmyyyy) ~ ".") %}
+  {% if can_open %}<a class="button" href="/hr/openings/new">{{ ui.icon("plus") }} New opening</a>{% endif %}
+{% endcall %}
+
+<h2>Waiting for you</h2>
+{% if todo %}
+<ul class="todo">
+  {% for t in todo %}
+  <li class="todo-item{{ " info" if t.tone == "info" }}">
+    <span class="todo-n" aria-hidden="true">{{ t.n }}</span>
+    <div class="todo-main">
+      <p class="todo-words"><span class="sr">{{ t.n }} </span>{{ t.words[:1]|upper }}{{ t.words[1:] }}</p>
+      {% if t.where %}
+      <p class="todo-where">
+        {% for w in t.where %}<a href="{{ w.href }}">{{ w.o.reference }}</a> {{ DESIGNATIONS.get(w.o.designation, "") }}, {{ w.o.school.name }}{% if t.where|length > 1 %} ({{ w.n }}){% endif %}{% if w.note %}: {{ w.note }}{% endif %}{% if not loop.last %}<span class="sep" aria-hidden="true"> · </span>{% endif %}{% endfor %}
+      </p>
+      {% endif %}
+    </div>
+    {% if t.href %}<a class="button {{ "secondary" if t.tone == "info" }} sm" href="{{ t.href }}">{{ t.action }}</a>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+{% call ui.empty("Nothing is waiting for you.", "check") %}<p class="hint">New applications, letters to approve and interviews to arrange will show here.</p>{% endcall %}
+{% endif %}
+
+<div class="card-head spaced"><h2>Your openings</h2><a class="button secondary sm" href="/hr/openings">All openings</a></div>
+{% if openings %}
+<ul class="todo plain">
+  {% for o in openings %}
+  <li class="todo-item">
+    <div class="todo-main">
+      <p class="todo-words"><a href="/hr/openings/{{ o.opening_id }}">{{ o.reference }} · {{ DESIGNATIONS.get(o.designation, o.designation) }}</a></p>
+      <p class="todo-where">{{ o.school.name }}{% if o.department %}, {{ o.department.name }}{% endif %} ·
+        {% set c = counts.get(o.opening_id, 0) %}{{ c }} application{{ "" if c == 1 else "s" }}{% if not accepting[o.opening_id] %} · not accepting applications{% endif %}</p>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+{% call ui.empty("No opening is in use.", "briefcase") %}{% if can_open %}<a class="button" href="/hr/openings/new">Create one</a>{% endif %}{% endcall %}
+{% endif %}
+{% endblock %}

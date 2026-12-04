@@ -8,7 +8,7 @@ and its data-model workbook. Section numbers below (§) refer to that document.
 decision changes, this file is edited in the same commit and the change is
 noted in the [Change log](#change-log).
 
-- Last updated: 2026-11-14
+- Last updated: 2026-11-26
 - Current phase: **Phase 10 — Hardening and delivery** (the parts that need no hosting are built; deployment waits for the hosting decision)
 
 ## Status at a glance
@@ -502,9 +502,10 @@ until a person has approved the words.
       no server configured, which is the state of this installation, an approved email waits. A successful send
       moves the application to CONTACTED and is recorded; the audit trail holds no address. A refused send keeps
       the email approved and records only the kind of failure.
-- [x] `EMAIL_REDIRECT_TO`: a development safeguard. When set, every email goes to that one address as a **test
-      copy**. The email stays approved, the candidate is not marked as informed, and it can still be sent for
-      real once the redirect is removed. The email panel says which mode is in force before the button is
+- [x] `EMAIL_REDIRECT_TO`: test mode. When set, every email goes to that one address as a **test copy** and
+      never to a candidate. Since 2026-11-26 the app then treats the letter as sent (the candidate is marked as
+      informed, their page moves on, they can answer), so the whole round can be tried as in real use; a letter
+      sent as a test copy is never sent to the candidate later. The email panel says which mode is in force before the button is
       pressed: "Test mode" with the address the copy will go to, or "Live".
 - [x] Rewording by the language model, only when a person presses the button (one request). The model is sent the
       body with the candidate's name replaced by a token, under `llm/prompts/reword_email.md`. Its answer is kept
@@ -744,9 +745,8 @@ Three gaps left by the first build of part 1 were then closed, at the user's req
 - **A page offers only what the account may do.** Buttons and forms an account's level does not allow are not
   shown; a line says what the account may do instead. `access.authorise` is still what refuses the action.
 - **Forgotten password.** `/forgot` emails a one-time link (30 minutes, single use; `password_resets`, token
-  stored only as a hash) to the account's own address. The page answers alike for any address. The link is not
-  sent to `EMAIL_REDIRECT_TO`: that setting keeps test mail from candidates, and a reset link must reach its
-  owner only. With no mail server the page says so and points to an administrator. `PUBLIC_BASE_URL` sets the
+  stored only as a hash) to the account's own address. The page answers alike for any address. In test mode
+  (`EMAIL_REDIRECT_TO`) it goes to the test address instead, like every email (changed 2026-12-04, testing M9). With no mail server the page says so and points to an administrator. `PUBLIC_BASE_URL` sets the
   address used in the link once the application is deployed.
 - **The interviewer's pages**: part 2 below.
 
@@ -816,6 +816,452 @@ their advertisement reference, which the dashboard shows but does not chart.
       was written outside the repository.
 - [ ] Optional: wrap the workflow in LangGraph for the agent framing.
 
+## Gap review, 2026-11-25 — schools, departments and openings (built; not yet committed)
+
+Found in a brainstorming pass with the user. Built 2026-11-25 (`backend/schools.py`, migration 0014); interviews next.
+
+- [x] **Schools page** (university administrator only, `/admin/schools`): add a school, correct its name, faculty and
+      regulators, close it and open it again. A closed school is offered for no new opening, policy criterion or grant,
+      and its openings still open are closed with it; its old openings, applications and grants stay and can be read
+      (it is still offered for grants, marked closed, so someone can be given access to read them).
+      Re-running the seed no longer overwrites a school that already exists.
+- [x] **Departments under their school** on the same page: add, rename, close. The opening form picks a department from
+      a list instead of a typed name, so HR no longer creates departments by typing (option A).
+- [x] **Optional opening details**, shown to applicants: description, subject or specialisation, pay level, further
+      requirements, number of posts, and posts reserved by category. None is required to create an opening.
+- [x] **Cancel an opening**: a state of its own, with a reason, separate from closing. A cancelled opening cannot be
+      reopened and takes no applications; those already received are kept.
+
+## Gap review, 2026-11-25 — interviews (built; not yet committed)
+
+Agreed with the user the same day. Left for later: the full appointment (offer) letter, and what the panel sees set per
+school or opening (it stays one setting for the university). Then the candidate side and reports.
+
+- [x] **Panel per opening**: HR (edit level) puts interviewer accounts on an opening's panel. An interviewer sees only the
+      short-listed candidates of openings whose panel it is on; a school grant no longer decides it.
+- [x] **Scheduling**: date and time, in person or online, and the place or link, per short-listed candidate; reschedule.
+- [x] **Invitation email**: drafted when an interview is scheduled (again when rescheduled); HR approves it before it goes.
+- [x] **Marks**: each panel member marks each candidate on fixed criteria (subject knowledge 30, teaching ability 25,
+      research 25, communication 20; total 100), with comments, once the interview has begun. The app averages them.
+- [x] **Attendance**: HR marks a candidate absent. An absent candidate is off the merit list until HR reschedules or
+      records "Not selected" with the reason "did not attend the interview". Nothing is decided automatically.
+- [x] **Merit list**: by average marks, high to low; equal averages share a rank, each on its own row (1, 2, 2, 4), the
+      earlier application first.
+- [x] **Final result**: Selected, Waitlisted or Not selected, recorded by an account with approve rights over the opening
+      (administrators, school or department HR at approve level), never by an interviewer. A result email is drafted
+      (Selected says the appointment letter follows); HR approves it. Marks are never sent to the candidate.
+- [x] **Access ends**: once a result is recorded, the panel no longer sees that candidate and cannot change marks.
+
+## Gap review, 2026-11-25 — sending to many candidates (built; not yet committed)
+
+Asked for by the user after the interviews build: send to selected candidates in one click, for any reason.
+
+- [x] **Own message to a group**: HR writes one message and chooses a group (everyone, short-listed, not short-listed,
+      interview arranged, selected, waitlisted, not selected) in one or more openings. One email per candidate, with
+      their name, reference and post filled in. Each is a draft; approving still sends it. Or HR ticks the candidates
+      one by one, from any opening it may change; "Write to this candidate" on an application starts with that one ticked.
+- [x] **Filter by kind**: the emails page lists one kind at a time when asked (acknowledgements, decisions, invitations,
+      results, messages), so "Tick all" ticks only that kind.
+- [x] **Letters across openings**: one page with every letter waiting, from all the openings an account may see, with
+      the same filter, ticking and one-click approve and send (only where the account may approve).
+- [x] **Schedule many at once**: tick candidates, give a start time, a slot length, the mode and place; each gets the
+      next slot and an invitation draft.
+
+## Gap review, 2026-11-25 — the shortcomings found by the end-to-end check (built; not yet committed)
+
+The user kept all 21 schools (they match the university's website) and asked for every shortcoming to be fixed.
+
+- [x] **Schools page**: a search box, and each school folded to one line until opened.
+- [x] **Interview clashes**: an interview has a length (30 minutes unless HR says otherwise). Arranging one that
+      overlaps another interview of the same opening, or one a member of its panel sits on, is refused, naming the clash.
+- [x] **Posts and reserved posts**: where an opening states its posts, "Selected" is refused beyond them, and refused
+      when it would leave too few posts for reserved ones not yet filled (SC, ST, OBC-NCL and EWS together; PwD on its own).
+      Where posts are reserved, a candidate whose category is not recorded cannot be selected until it is. The
+      Interviews page shows posts filled against posts stated.
+- [x] **The panel's schedule by email**: a button sends each panel member the list of their interviews. It is staff
+      mail, not a letter to a candidate, so it is not a draft; it needs a mail server.
+- [x] **Marking criteria**: kept by HR administrators on the University criteria page. An opening takes a copy when
+      its first marks are entered and keeps it, so candidates of one opening are always marked on the same scheme.
+- [x] **One candidate's message**: any letter waiting can be opened on its own page and changed, approved or
+      discarded, including one drafted from a group message.
+
+## Gap review, 2026-11-26 — the candidate's side (built; not yet committed)
+
+Chosen by the user from six candidate-side gaps: 1, 2, 5 and 6 now; correcting an application (3) and uploading
+documents (4) later.
+
+- [x] **A private link per application**: a signed address only the candidate has, shown on the "Application
+      received" page and, once the site has a public address, in the acknowledgement and the interview invitation.
+      A lost link is sent again to the address on the application (fixed wording, no finding in it, like the
+      acknowledgement). No passwords.
+- [x] **Status page**: where the application stands, in plain words, saying only what HR has already sent the
+      candidate; never ahead of a letter.
+- [x] **Withdraw**: the candidate withdraws from that page, after a confirmation; unsent letters are dropped.
+- [x] **Reply to an invitation**: "I will attend" or "I cannot attend", with a note; shown to HR beside the
+      candidate on the Interviews page.
+- [x] **Privacy notice** on the application form, ticked before applying. A draft for the university to approve;
+      how long data is kept and whom to contact are settings the university fills in.
+
+## Gap review, 2026-11-26 — the fuller application form, documents and checking (built; not yet committed)
+
+Agreed with the user: no changes after submitting; mistakes are prevented at the form instead.
+
+- [x] **Step 1, the form**: email and phone typed twice; education (UG, PG, Ph.D.: degree, subject, university or
+      college, year, percentage or CGPA with its scale), Ph.D. status (awarded, thesis submitted, none), NET/SET/SLET
+      (exam, subject, year), posts held (institution, post, from, to). A "check your details" step before
+      submitting, warning that nothing can be changed afterwards. Only on the university's own form: an emailed
+      resume, a Google Form or an HR upload has none of it.
+- [x] **Step 2, documents**: a photo always; the Bachelor's and Master's certificates always; the Ph.D. certificate (or proof of
+      submission), the NET/SET certificate, the caste or category certificate, the disability certificate and
+      experience letters whenever the form claims them; a publication list if the candidate wishes. PDF, JPG or PNG;
+      2 MB a document, 500 KB the photo, 15 MB in all; stored encrypted. The interview panel sees the photo.
+- [x] **Step 3, checking**: HR marks each document "checked: matches" or "problem" with a note; what the form
+      states is compared with what is read from the resume and differences are flagged to HR; the merit list warns
+      where a document is unchecked or flagged.
+
+## Gap review, 2026-11-26 — finishing a hiring round: reports, the offer, follow-ups (built; not yet committed)
+
+Chosen by the user: everything below; the email code (OTP) is left until the college mail works on the live site.
+
+- [x] **Merit list download** for the Selection Committee: a page to print or save as PDF, and an Excel file: rank,
+      reference and name, category, each member's marks by criterion, the average, the documents' check, the result,
+      and lines for the committee's signatures.
+- [x] **Appointment letter**: HR gives the joining date, the date to answer by and where to report; the letter is drafted
+      for approval like the others. The candidate accepts or declines on their private link; HR sees the answer.
+      A draft wording until the university gives its own.
+- [x] **Interview results in the dashboard and the Excel download**: interviewed, absent, selected, waitlisted, not
+      selected, offers accepted.
+- [x] **Reports page**: posts against selections by reserved category, per opening; and the time each stage takes
+      (application to decision, decision to interview, interview to result, result to the candidate's answer).
+- [x] **Printable record of an opening**: the post and dates, every application and its decision with who made it, the
+      panel, marks and results, the letters sent and the offers answered.
+- [x] **What the panel sees, per opening**: an opening may set its own; otherwise the university's applies.
+- [x] **Asking for details and documents**: for an application that came by email, Google Form or HR upload, HR asks
+      the candidate, who fills in the same statements and uploads the same documents on their private link.
+
+## Part A of manual testing — accounts and passwords (asked 2026-11-27; built 2026-11-27, not yet committed)
+
+Noted during part A of the user's testing and built, at the user's word, before part B.
+
+- [x] **Fault found in A11, fixed first.** An account uses only the access its kind can use (`access.usable_grants`, applied
+      in `principal_of`, so everywhere access is decided): Department HR its department grants only; interviewers and
+      administrators none. Changing the kind removes the grants the new kind cannot use and says how many. Granting a
+      school to an interviewer or an administrator is refused. The two records it had left (Yash shah 3's whole-school
+      grant, Shourya shah's grant) were removed from the trial database.
+- [x] **Stronger passwords** (`access.password_problem`), wherever a password is set (own change, temporary password,
+      reset or welcome link, first setup): 10–200 characters; a capital letter, a small letter, a number and a symbol;
+      not a common password (also with its numbers and symbols taken off: "Password@123"); no character four times in a
+      row and no run of five (abcde, 12345, qwert, backwards too); not built from the person's name or email (any part of
+      three letters or more), nor from MIT or ADT standing alone, nor RecruitAI. Passwords set before keep working.
+      The rules are listed under the password box and ticked as they are met **only where a password is set** — never on
+      the sign-in page; each refusal names the rule.
+- [x] **An account in one step.** Add an account asks what the kind needs: School HR and Department HR one or more rows of
+      school, department and level ("Add another school"; Department HR must choose a department); administrators and
+      interviewers nothing (interviewers see their panels). An HR account is not made without a school.
+      How they get in: **"Email them a link to choose their own password"** (when mail is set up) or **"I will give them a
+      temporary password"**, with **Make one for me** and **Copy**. After creating, a summary: who, kind, what it may see,
+      and how they get in (or that the email could not be sent and what to do).
+- [x] **A welcome email** on creation, whenever mail is set up, to the account's own address (staff mail; in test
+      mode to the test address since 2026-12-04): a one-time link to choose their own password, valid for **3 days** (`access.welcome_link`; a reset
+      link stays 30 minutes). The link uses PUBLIC_BASE_URL when set, else the address the page was opened on.
+- [x] **A level changed in place.** The Change sheet lists each grant with its level, **Save** and **Remove**; "Add a
+      school or department" stays below it.
+
+## To build later, when the user says (noted during manual testing; not started, so as not to disturb it)
+
+- [ ] **School HR may create interviewer accounts** (asked 2026-11-27, part B; "that we will do after testing").
+      Today only the university administrator creates any account; HR puts existing interviewer accounts on a panel.
+      Allow a School HR account to create **interviewer accounts only** (an interviewer sees nothing until put on a
+      panel, which HR controls anyway), so an outside expert can be added without asking the administrator. The new
+      account is listed in Accounts for the administrator, who can still change or close it. School HR still may not
+      create Department HR or any other kind: those can decide and approve, so the administrator stays the one gate.
+- [x] **Schools page: the departments list looks broken** (found in testing C1, 2026-11-27). In an opened school, the
+      Departments table runs past the right edge of the school's card (the "Change" heading and the Close buttons
+      stick out). Each department is shown as a full-width text box with **Rename** under it and **Close** far off to
+      the right, so it reads like a form rather than a list. Instead: one line per department with its name as text
+      and **Rename** and **Close** side by side; Rename turns the name into a box in place (Save / Cancel). Keep it
+      inside the card at every width, and check the phone width too.
+- [x] **"Its application form" leaves HR with no way back** (found in testing E6, 2026-11-29). The button (on the
+      opening's head, `_opening_head.html`, and in the Openings list's menu, `hr_home.html`) opens the public
+      candidates' page in the same tab; that page has only "All openings", so HR can return only with the browser's
+      Back. The button already shows an "opens elsewhere" icon. Open it in a **new tab** (`target="_blank"
+      rel="noopener"`) so the HR page stays put; check the same for any other link from HR pages to the public pages.
+      Both built 2026-11-29 at the user's word after part E ("you start with the gaps then we will move to f").
+- [x] **Ask for the email and the phone once on the application form** (asked 2026-11-29, testing F1). Today the form
+      asks "Email address again" and "Phone number again" and refuses a mismatch (`intake.py`, `email_confirm` /
+      `phone_confirm`). The user wants each asked once, since "Check my details" shows everything before it is sent.
+      Remove both boxes and their checks; update F1 and F3 in docs/MANUAL_TESTING.md and the tests that send them.
+- [x] **A clearer answer when someone has already applied** (asked 2026-11-29, testing F6/F7). Today a second
+      application to the same opening comes back as a form error: the red banner "Please correct the highlighted
+      fields. Nothing has been submitted yet.", the whole form again, and a red line under the email naming the earlier
+      reference (APP-0000xx). Nothing is wrong to correct, so the words mislead; and naming the reference to anyone who
+      types that address tells them that person has applied. Instead: a plain page or notice, not an error, such as
+      "You have already applied for this opening. Your application is being considered; there is no need to apply
+      again. Your private link was emailed to you when you applied; lost it? Send it again" (to the address on the
+      application, through the existing send-the-link-again page). Do not show the reference there, and do not show
+      the form again. The same for Back-and-submit-again (F6).
+- [x] **"Subject or branch"** on the form's UG and PG degrees, with examples (suggested in F1, agreed 2026-11-29).
+- [x] **A "Pursuing" answer for the Ph.D.** ("Pursuing: registered, thesis not yet submitted"; suggested in F1, agreed
+      2026-11-29). It asks no details, counts as no Ph.D. for eligibility (as before), and agrees with a resume read as
+      registered or pursuing; HR sees "Ph.D.: pursuing" in what the candidate stated.
+      These four built 2026-11-29 at the user's word after part F ("okay, start").
+- [x] **Don't ask for a teaching total when there is no teaching experience** (asked 2026-11-29, before part G, on
+      APP-000011). Today "Teaching experience stated (years)" is put to a person whenever no teaching post can be
+      dated, even when there are no posts at all. Two cases:
+      - *Application form:* the applicant listed no posts held, so they have said they have none. Then do not ask;
+        count 0. (The form already requires dates on every post it lists: from, and to or "till present". Only the
+        resume reading can lack dates.)
+      - *Resume uploaded by HR (no form):* the user's decision: when the resume lists no teaching post, count 0
+        directly, without asking. The application says so ("No teaching posts found in the resume: counted as 0"),
+        and it can still be corrected (Read it again, or the posts editor).
+      Built 2026-11-30 at the user's word ("first complete this"). APP-000011's resume had "Teaching Assistant"
+      read without dates and her form lists no post, so the form's word is what settles it there.
+- [x] **A clear way back on every page** (asked 2026-11-30, before part G: "many pages don't have a going back to
+      previous page button"). Today pages inside an opening or an application have a small grey trail at the top
+      ("Openings › OPN-00003 › APP-000011"), easy to miss and gone once the page is scrolled. Pages with none:
+      Inbox, University criteria, Schools, Accounts, Password, Reports, Short-listed candidates (the interviewer's
+      list), and the "Not allowed" and error pages; the candidates' pages have only "All openings" in the header.
+      To agree with the user: a visible "← Back to …" link at the top of every page below the menu's own pages
+      (named for where it goes, not the browser's Back), and "Go back" on the refusal and error pages.
+      Built 2026-11-30 at the user's word after part H: a "← Back to …" button at the top of every page but Home and
+      the candidates' list of openings (an opening's pages → that opening; an application → its opening; Openings and
+      the More pages → Home; the candidates' pages → all openings); the trail stays beside it on a computer and is
+      left out on a phone. "Go back" on the refusal and error pages appears when the page before was this site's.
+- [x] **Wider From and To boxes in the posts editor** (asked 2026-11-30, testing H8, APP-000012). On the application's
+      Resume details → "Correct the dates or type of a post, or add a post", the From and To boxes are too narrow:
+      dates show cut off ("07-20", "26-10"), so HR cannot read what they are correcting. Make them wide enough for
+      DD-MM-YYYY (with room to spare on a phone, the rows can stack).
+      Built 2026-11-30: each box fits a whole DD-MM-YYYY and says so as its placeholder.
+- [x] **A stray ", ." in "No form answers"** (seen 2026-11-30, testing H9, APP-000012, Form answers tab): "…has not
+      stated their education, Ph.D., NET/SET or posts, ." ends in a leftover comma (`review.html`). Should end "…or
+      posts."
+- [x] **The same person in two openings is not a problem to stop for** (asked 2026-12-01, testing I1, APP-000016).
+      The user: one person applying for different posts is fine; a duplicate is the same person twice in **one**
+      opening, and that should not be allowed. Today any resume whose email matches another candidate is held in
+      "Fields to check" with "Possible duplicate of an existing candidate" until HR joins or keeps apart, even when
+      the two applications are for different openings. Proposed (to agree with the user):
+      - *Different openings, same email:* no hold. Joined as one candidate on its own, assessed at once; each
+        application says "Also applied for OPN-00002 (Professor)", linking to the other.
+      - *Same opening, same email* (an HR upload or an emailed resume of someone who already applied there; the
+        form already refuses this): held with a plain question, "Already applied to this opening", and a choice
+        of which copy to keep (the other is withdrawn).
+      Built 2026-12-01 as the user then put it, simpler: every applicant has their own email, so the same email is
+      the same person, joined at once with no question (no "keep apart"), whether HR uploaded the resume or the
+      applicant used the form. One applicant applies once to an opening: a second copy in the same opening is held
+      as "Already applied to this opening (APP-…)" with **Withdraw this copy**; withdrawing the earlier copy instead
+      joins the held one and assesses it. Each application names the person's others ("Also applied for …").
+- [x] **Make "Write to candidates" clear** (asked 2026-12-02, testing K9: "very confusing"). Seen on /hr/messages/new:
+      - Two ways of choosing are on one long page at once (openings + a group, *or* candidates ticked below), each
+        with a note saying the other is ignored; ticks made while a group is chosen are silently ignored.
+      - The tick list shows every application of every opening, whatever opening is ticked above; long, and the
+        same person appears once per application.
+      - Nothing says how many letters will be drafted, or to whom, before pressing Draft.
+      - Narrow form on a wide screen: the table squeezes (OPN-/00003 on two lines), the right half is empty.
+      - Subject and message are at the very bottom, far from the choice.
+      Proposed (to agree with the user): first choose **how**, as two tabs, showing only that one's controls:
+      *A group* (opening + group, with a live line "12 candidates will get a draft" and their names to open), or
+      *Pick candidates* (the list narrowed by an opening choice and a search, a "3 ticked" count). Then the subject
+      and message, the {name}/{reference}/{post}/{school} chips clickable to insert. A wider layout so the list
+      reads in one line per candidate.
+      Built 2026-12-02 at the user's word after part K, as proposed: "1. Who it is for" with two tabs, **A group of
+      candidates** (openings, then which candidates, and the live count with "See who") and **Candidates I pick**
+      (an opening choice, a search, "N ticked"; a ticked candidate stays in view); "2. The message" with chips that
+      insert {name} and the rest where you are typing. Only the tab chosen counts when drafting.
+- [x] **Ask every candidate without form answers at once** (asked 2026-12-02, testing K12). Today "Ask the candidate
+      for their details" drafts one request per application, from each application's page; "Write to candidates"
+      cannot do it, as each letter carries that candidate's own private link. Add on an opening's page: **Ask all
+      candidates without form answers for their details** → one "Request for details" draft for each HR upload or
+      emailed resume not yet asked (and not withdrawn), saying how many were drafted; they are approved together on
+      Letters as now.
+      Built 2026-12-02: a box on the opening's page, "N candidates came without the form's answers", with **Ask them
+      all for their details**; it goes once everyone has been asked.
+- [x] **"Write to candidates": dropdowns instead of long lists** (asked 2026-12-02, after the redesign; the user chose the
+      tick-list dropdown). In the "A group of candidates" tab, the openings and the groups take most of the page as
+      lists. Make them two dropdowns on one line:
+      - **Opening**: a dropdown that opens a list of tick boxes (any mix of openings, as now); closed, it says
+        "2 openings chosen" (or the one opening's reference, or "Choose openings").
+      - **Candidates**: an ordinary dropdown of the seven groups (one choice).
+      The "N candidates will get a draft" line and **See who** right below them. Works with the keyboard and on a
+      phone; without scripts the tick boxes simply show.
+      Built 2026-12-02 at the user's word ("start doing it"): a click elsewhere or Escape closes the openings list.
+- [x] **The private link in the acknowledgement** (asked 2026-12-04, testing L1, APP-000017). The "received" page shows
+      the link once, and says an acknowledgement is on its way; the user expects the link in that letter too, so a
+      candidate who leaves the page without copying it still has it. The letter already carries it, but only when the
+      site's public address is set (`PUBLIC_BASE_URL`, `applicant.full_link`); here it is not, so APP-000017's letter
+      went without it. The interview invitation and the offer letter leave it out the same way, while the request
+      for details and "send my link again" fall back to the address the app answers at. Make every candidate letter
+      carry the link: without `PUBLIC_BASE_URL`, use the address the app runs at (http://127.0.0.1:8000 here).
+      Built 2026-12-04 at the user's word after part L: `LOCAL_BASE_URL` (default http://127.0.0.1:8000) when
+      `PUBLIC_BASE_URL` is empty, so the acknowledgement, invitation and offer always carry the link.
+- [x] **"Please give your details" opens already filled in from the resume** (asked 2026-12-04, testing L3, Nishant
+      Gajanan Deshmukh, OPN-00004). The candidate's page asks an HR-uploaded candidate for their education, Ph.D.,
+      NET/SET and posts in empty boxes, though most of it is already in the resume that was read; the user found the
+      retyping pointless. Instead: fill the boxes from what was read (degrees, subject, university, year, result;
+      Ph.D.; NET/SET; posts with dates), say so at the top ("We have filled in what we read from your resume: check
+      it, correct anything wrong and fill in what is missing"), and leave empty what the resume does not settle
+      (here: Ph.D. status, as a PET pass is not a Ph.D.; NET/SET, not mentioned). What they send is still their own
+      statement, compared with the resume as now.
+      Built 2026-12-04 (`applicant.details_from_resume`): degrees, results (a CGPA above 5 taken as out of 10), Ph.D.
+      when read as awarded, submitted or registered, NET/SET when read, and posts with month dates; a bare year is
+      left for the candidate.
+- [x] **A false "form and resume differ" on experience** (seen 2026-12-04, testing L3, APP-000006). After the details
+      were given, Form answers says "the posts listed on the form come to 5.4 years; the resume states 0 years of
+      teaching". Both his posts are industry (Lead Operations Officer, June 2023 to now; Trainee Engineer, Aug 2021 to
+      May 2023), so the form and the resume agree. The check (`crosscheck.py`, end) sets the total of **all** posts on
+      the form against the resume's **teaching** years alone, so anyone with industry posts is flagged. Compare like
+      with like: the form's total against the total of all posts read from the resume (teaching and industry), and
+      say nothing when they agree.
+      Built 2026-12-04: "the posts read from the resume come to N years"; no comparison when a post read has no start.
+- [x] **HR cannot see who withdrew an application, or when** (seen 2026-12-04, testing L8, APP-000017). Rituja
+      withdrew on her own page; HR's page says only "Withdrawn. Nothing waits for you on this application.", and its
+      History tab lists only "Decisions at this gate" (her short-listing), not the withdrawal. The note "withdrawn by
+      the candidate" (or "withdrawn by HR", or a second copy) is stored with the change of status (`gate1.withdraw`,
+      `states.transition`) but shown nowhere. Show it: the box at the top says "Withdrawn by the candidate on
+      04-12-2026 14:xx" (or by whom on staff), and History lists the withdrawal with the other steps.
+      Built 2026-12-04: "Withdrawn by the candidate" (or the staff name, or HR) with the time; History has "Withdrawn".
+- [x] **In test mode, every email goes only to the test address, staff mail included** (seen 2026-12-04, testing M9).
+      **Email the panel their schedule** sent the schedule (candidates' references, names, times) to the
+      interviewer's own address, because staff mail (`emails.send_to_staff`: the panel schedule, the new-account
+      mail, the password-reset mail) is not redirected by `EMAIL_REDIRECT_TO`. The user's rule: "ANY mails should not
+      go anywhere but only arrives in my account". While `EMAIL_REDIRECT_TO` is set, send staff mail there too,
+      saying whose mail it is ("For: <name>"), and say so on the pages that send it, as the letters do.
+      Built 2026-12-04, at the user's word ("Fix it now"): `emails.send_to_staff` sends to `EMAIL_REDIRECT_TO` with
+      `[test copy; would go to <address>]` in the subject; the panel's confirm dialog, its result, the new-account
+      summary and hint (`emails.staff_mail_goes_to`) and the "Forgot your password?" answer say so.
+- [x] **The testing guide's M3 says "a few minutes ahead"** (seen 2026-12-04, testing M3/L6). Anwesha's interview
+      was arranged at 17:07 for 17:10; by the time the invitation was sent and her page opened, the time had passed,
+      so "Will you attend?" was gone and L6 could not be tried. Say "about 30 minutes ahead" in M3 (and L6).
+      Built 2026-12-04, at the user's word ("start building gaps, before moving to n"): M3 now says about 30 minutes ahead,
+      time enough to send the invitation and answer it in L6.
+- [x] **"Your interview has taken place" once the time passes** (seen 2026-12-04, testing L6, APP-000011). The
+      candidate's page says "Interview held … Your interview has taken place" as soon as the time is past, though
+      nobody has recorded that she came (`applicant.py`, the status box). Say what is known: "The interview time has
+      passed. The result will be sent to you by email."
+      Built 2026-12-04, at the user's word ("start building gaps, before moving to n"): the headline is "Interview time
+      passed", and the text says only that.
+- [x] **A row says "Interview to come" when its invitation cannot be sent** (seen 2026-12-04, testing M6,
+      APP-000013 Kavita). Her invitation is drafted but she has no email address (the Letters page says "No address.
+      Enter one on the application's page."); the Interviews row's next step skips a letter with a problem
+      (`web._next_step`) and says "Interview to come", as if all were well. Say so instead, in red: "No email
+      address: add one", linking to the application.
+      Built 2026-12-04, at the user's word ("start building gaps, before moving to n"): the row says "No email address: add
+      one" in red; a letter with another problem says "Letter to finish".
+- [x] **The refusal page tells an interviewer "of its school"** (seen 2026-12-04, testing M10). Shourya, on
+      `/hr/openings/3`, is told "It sees the short-listed candidates of its school" (`access.py`), but an interviewer
+      sees the candidates of the openings whose panel they sit on. Say that.
+      Built 2026-12-04, at the user's word ("start building gaps, before moving to n"): it says "the openings whose
+      interview panel it sits on".
+- [x] **"Back to the openings" on the refusal page leads an interviewer to another refusal** (seen 2026-12-04,
+      testing M10). The button goes to `/hr/openings`, which an interviewer may not open (`refused.html`). For an
+      interviewer: "Back to my candidates", to `/interview`.
+      Built 2026-12-04, at the user's word ("start building gaps, before moving to n"): an interviewer is offered "Back to
+      my candidates" (`/interview`).
+- [x] **Signing in can land on a page the account may not open** (seen 2026-12-04, testing M10). Shourya signed in
+      on the sign-in page and was taken straight to `/hr/openings/3`, refused ("Your account does not allow this").
+      The sign-in page carries the page asked for before (`/login?next=…`, set when a signed-out browser opens an HR
+      page), and `login` sends every account there (`web.py`, `_safe_next(next)`). After signing in, go there only if
+      this account may open it; otherwise to its own start page (`/interview` for an interviewer).
+      Built 2026-12-04, at the user's word ("start building gaps, before moving to n"): `web._landing` checks the page with
+      `access.authorise` first; one the account may not open sends it to `/`, its own start page. The same when an
+      account already signed in opens the sign-in page.
+- [x] **The Interviews tab is overwhelming and confusing: redesign it** (the user, 2026-12-04, testing M12-M15: "very
+      worst and overwhelming, confusing"). Everything is stacked on one long page: the panel, "Arrange several
+      interviews at once" (its form open), "What this panel sees" (its long list of parts), the merit list, then the
+      candidates; and a candidate's row opens into several forms at once (Move the interview, Record the result,
+      the letters), each with its own explanation lines. Seen with it: Kavita, marked absent at 18:30, still offers
+      **Read and approve** for the invitation to that same past interview; and her Record the result form says
+      "Selected is not offered: … only after the panel has entered marks" though she was absent. Redesign: split
+      the page by task (for example the candidates and their next step first; the panel and what it sees in one
+      settings place; the merit list on its own), open on a row only the one form its next step needs, keep a
+      letter that can no longer go (an invitation to a past or absent interview) out of the way, and cut the
+      repeated help text. Plan the design with the user before building.
+      Planned with the user 2026-12-04:
+      1. Three sub-tabs inside Interviews: **Candidates** (opens first), **Merit list**, **Panel and settings** (the
+         panel, emailing their schedule, and "What this panel sees").
+      2. Candidates grouped by who acts, from the row's next step: **Needs you**, **Waiting on someone else** (the
+         candidate or the panel), **Done** (folded). "Arrange several at once" is a button above the list, its form
+         closed until pressed.
+      3. An opened row shows only the form its next step needs (arrange, record the result, make the offer, approve a
+         letter); the other actions (move the interview, mark absent, change the offer, open the application) sit on
+         one small "More" line. A letter that can no longer go (an invitation to a past or missed interview) is not
+         shown; for an absent candidate, Record the result offers Not selected without explaining why Selected is
+         missing.
+      4. One folded "How interviews work" note at the top; the hints under each form are cut, keeping only errors and
+         warnings.
+      Built 2026-12-04, at the user's word ("Build it now"): `interviews.html` has the three parts as tabs
+      (`ui.tabs`; a link to something inside a part opens that part); `web._who_acts` groups the rows and
+      `web._row_forms` picks the forms a row opens on (a refused form stays open); `row["letters"]` leaves out a
+      draft that can no longer go; `app.js` opens the Done fold when a link points into it. Tests in
+      `test_backend_testing_gaps_m.py` and `test_backend_opening_tabs.py`.
+- [x] **A mark changes by itself when the page is scrolled** (seen 2026-12-04, testing M17, APP-000015). Shourya
+      typed 30 in Communication (0 to 20) and it became 7 without being typed. The marks are number boxes
+      (`interview_record.html`, `type="number"`); in Chrome and Brave, turning the mouse wheel over a box that has
+      the cursor changes its value, so a panel member scrolling the page can silently change a mark before saving.
+      Make the wheel scroll the page and never change a mark (for example: a text box with `inputmode="numeric"`,
+      checked on saving as now; or drop the focus when the wheel turns over a number box). The browser's own "must
+      be less than or equal to 20" refusal on saving worked.
+      Built 2026-12-04, at the user's word ("start building gaps, before moving to n"): `app.js` drops the focus from a
+      number box when the wheel turns over it, so the wheel scrolls the page and never changes a mark.
+- [x] **The merit list on the Interviews tab leaves out the name of a candidate HR uploaded** (seen 2026-12-04,
+      testing M17, APP-000015). Row 2 shows "APP-000015" with no name. The page prints only the name typed on the
+      application form (`interviews.html`, `r.a.applicant_name`); Mahendra's resume was uploaded by HR, so his name
+      is only the one read from the resume. Everywhere else, and on the printed merit list (`merit.py`), the name
+      read from the resume is used when the form gave none. Do the same here.
+      Built 2026-12-04, at the user's word ("start building gaps, before moving to n"): the row uses the name read from the
+      resume when the form gave none.
+- [x] **After the offer is sent, "Change the offer" unlocks "Change the result"** (seen 2026-12-04, testing M19-M20,
+      APP-000011). The offer letter was sent at 19:29 (as a test copy) while the result letter was still a draft;
+      at 19:31 **Change the offer** was used, which drafted a new offer letter. Since then **Change the result**
+      is offered again (Waitlisted, Not selected), though the candidate already holds a sent offer: the lock
+      (`interviews.result_problem`) looks only at the newest offer letter, which is now an unsent draft. Also: the
+      offer letter can be sent before the result letter, and "Change the offer" after a sent offer says nothing of
+      the offer already sent. Fix: once any offer letter or result letter has gone, keep the result locked; a
+      changed offer after one was sent is a revised offer ("replaces the offer sent on …"), said so on the page and
+      in the letter; and send the result letter before (or with) the offer letter.
+      Seen with it (19:41): the candidate's page shows no offer at all ("Interview held"), because it too looks
+      only at the newest offer letter (`applicant.py`), a draft; and HR's row says "Offer made; waiting for the
+      candidate's answer" though the offer letter in force has not been sent. And (19:43) even with the changed offer
+      sent, the page still shows "Interview held": it shows an offer only once the result letter has been sent, and
+      that was still a draft. So an offer sent before its result letter stays hidden from the candidate, with
+      nothing on HR's side saying so.
+      Built 2026-12-04, at the user's word ("start building gaps, before moving to n"): the result stays locked once any
+      offer letter has gone (`emails.last_sent`); an offer letter cannot be sent before the result letter ("Send the
+      result letter first"; ticked together, the result goes first); a changed offer after one went says in the letter
+      that it replaces the one sent on that date, and HR is told so; HR's row says "Offer sent; waiting for the
+      candidate's answer" only when the offer in force has gone, else "Offer recorded; its letter has not gone yet";
+      the candidate's page shows an offer once one has gone (also one sent before its result letter, as in testing),
+      and while a changed offer is unsent it says "The offer of appointment is being revised", with no answer buttons.
+- [x] **HR cannot record a candidate's category, though the app tells HR to** (seen 2026-12-04, setting up M16,
+      APP-000006). For a resume HR uploaded there is no form, so category, state and study leave stay empty
+      (`intake.hr_upload`), and the application page only shows "Category: Not given" (`review.html`): nothing lets
+      HR record it, and the candidate's details form keeps it as it is (`my.html`, a hidden field). Yet selecting
+      such a candidate for an opening with reserved posts is refused with "Record it on the application's page
+      first" (`interviews.posts_problem`). Let HR record category (and state, study leave) on the application
+      page, kept in History with who and when; and let the details form ask the candidate for it.
+      Built 2026-12-04, at the user's word ("start building gaps, before moving to n"): after HR's decision and until the
+      interview result, the application page's side panel has "Record the category, disability status or state"
+      (`gate1.record_answers`), each change kept under History with the value before and after and who made it. Before
+      the decision, "Form answers not yet entered → Enter them now" already did this (study leave included). Not
+      built: the candidate's details form asking for the category (HR records it).
+      Tightened 2026-12-04, checking before the commit: the category and disability status also lower the Master's
+      marks floor (UGC cl. 3.4, 3.5) and the score bands, so after the decision they are only entered where none was
+      recorded; correcting one goes through "Reopen this decision" (assessed again), and if the assessment had left its
+      outcome open for want of it, HR is told to reopen. The state can be entered and corrected.
+
+- [x] **An opened candidate row on the Interviews tab is still messy** (the user, 2026-12-04, after the redesign,
+      APP-000023 Meena, offer sent: "this part is also more/most messy"). The redesign changed the page around the
+      rows (parts, groups, one form per next step) but not the inside of an opened row, which still stacks: the
+      interview line (repeating the summary), the offer status, each letter on a full-width line with **Read** at
+      the far edge, the marks table, and under **More** the whole offer form with a long yellow warning, full-width
+      boxes and an empty notes box. Fix: a compact row body in two columns (where it stands: one status line, the
+      letters as one short list; what to do: the one action as a button that opens its form), the marks as one line
+      that opens the table, the form narrower with the optional notes folded, the warning one line.
+      Built 2026-12-04, at the user's word ("Fix it now"): the row body is two columns, where it stands (one status
+      line; each letter one short line with **Read**; "Marks … · See the marks" opening the table) and what to do
+      ("To do: …", "Nothing to do now: …", the place and length, **Open the application**); the form the next step
+      needs below them; any other action is a small button ("Change the offer…") that opens its form under it. Forms
+      are at most 46rem wide; the offer's notes box is folded unless it has text; the warning is one line.
+
 ## Decisions
 
 | Date | Decision |
@@ -836,6 +1282,21 @@ their advertisement reference, which the dashboard shows but does not chart.
 | 2026-10-06 | Disciplines with their own UGC clause (4.2 to 4.6) are chosen as such on the opening and assessed by a person until their rules are loaded. |
 | 2026-10-08 | When a Gemini model stays overloaded through its retries, the next model in the pool is tried (reverses the earlier "do not spend the pool" choice for that one case). |
 | 2026-10-08 | An application may be withdrawn at any stage; a message quoting an application's reference is correspondence, never a new application. |
+| 2026-11-25 | Only the university administrator adds, changes and closes schools and departments. |
+| 2026-11-25 | A closed school is hidden from new openings and criteria but its records stay readable (it can still be granted, so someone can read them); closing it closes its open openings. Closing a department does the same. |
+| 2026-11-25 | Departments are managed under their school and chosen from a list on the opening (option A); typing a new name no longer creates one. |
+| 2026-11-25 | Description, specialisation, pay level, requirements, number of posts and reserved posts are optional on an opening. |
+| 2026-11-25 | Interview panel per opening; each interviewer marks on fixed criteria and the app averages; merit list high to low, ties share a rank. |
+| 2026-11-25 | Interview results are recorded by accounts with approve rights; interviewers only mark. Result emails are drafted and approved like the others. |
+| 2026-11-25 | An absent candidate is not decided automatically: HR reschedules or records "Not selected". Panel access to a candidate ends with the result. |
+| 2026-11-25 | Group messages and bulk sending stay under Gate 3: every email, including one HR wrote for a group, is approved by a person before it goes. |
+| 2026-11-25 | Interviews have a length and may not overlap for the same opening or panel member; selection respects stated and reserved posts; marking criteria are university settings copied to an opening at its first marks. |
+| 2026-11-26 | Candidates use a private signed link instead of an account. The status page shows only what HR has sent. A lost link is re-sent without a person's approval (it states no finding). |
+| 2026-11-26 | Eligibility is still assessed on what is read from the resume and checked at Gate 1 (option B); what the form states is for cross-checking, and differences are flagged. Nothing can be changed after submitting. |
+| 2026-11-26 | Test mode works like the real app: a letter goes only to the test address, and the app then treats it as sent. The applicants in the trial data must never receive any mail (the user's rule). |
+| 2026-11-26 | The clean-up plan for ease of use (docs/UX_CLEANUP_PLAN.md) is approved: a short menu with "More", Home as a to-do list, tabs on the opening and the application, letters approved in one place, fewer words; done in six steps, each shown before the next. |
+| 2026-11-27 | A candidate sends only the resume: no photograph, certificates or other documents, on the form or on their own page (reverses the 2026-11-26 decision to take them). The originals are seen at the interview. |
+| 2026-11-27 | An application is assessed as soon as it is ready, not when someone presses Assess (assessing costs nothing and decides nothing; HR still decides every one). The Assess button stays as a fallback. |
 | Earlier | Rank and score across uploaded resumes kept in the Phase 0 workbook at the user's request; to be superseded in Phase 5. |
 | Earlier | CGPA shown as a percentage using (CGPA − 0.75) × 10, marked as converted. |
 
@@ -921,3 +1382,44 @@ their advertisement reference, which the dashboard shows but does not chart.
 | 2026-11-14 | The project guide's answers to the 15 open rule questions (sheet sent as `report/RecruitAI - Open Rule Questions for Mentor.docx`), recorded as option A throughout and provisional. Two change the engine: Table 2 now adds the impact-factor points to the 8/10 per paper (a paper with no impact factor scores 13 to 15, the range now coming only from the faculty column the opening does not record), and Table 3A scores an M.Tech/M.E./LL.M. as Post-Graduation when it is the only Master's and under S.No. 3 only beside another Master's. The other thirteen confirm what was built. `rules_data.OPEN_POINT_DECISIONS` holds them; the transcription sheet prints them; four engine tests were rewritten for the decided readings and one added for the M.Tech cases. |
 | 2026-11-25 | Fixes from the user-testing pass (made-up data on a temporary copy, mail off, fake reader; no app faults found, six minor findings). (1) A refused new account comes back with the form open and what was typed, never the password. (2) A refused override or reopening keeps the outcome, designation and reason typed. Refusals now show as red alerts, successes as green. (3) An account that may only view is told letters wait for approval ("Read them"), not asked to approve them. (4) When the highest qualification shows a degree that is not listed degree by degree, the first-class check judges it on the Master's marks or CGPA the record gives, so the page no longer says both "held" and "not on the record". (5) A refused application asks for the resume to be chosen again. (6) A new opening shows every mistake at once. `tests/test_backend_usability.py` (9 tests). Full suite 1007 passed on SQLite; backend 523 passed on PostgreSQL. |
 | 2026-11-25 | Review of the fixes above found refusals still shown as successes (green) in eight places that did not start "Not ": a refused review action, move, move-all, inbox check, inbox assignment or set-aside, email-draft action and highlight. Each now marks the message as a refusal (`_told(..., failed=True)`). The home page says "your approval" only when an email waiting is one this account may approve. Test added. Full suite 1008 passed on SQLite; backend 524 passed on PostgreSQL. |
+| 2026-11-25 | Gap review with the user (schools, departments, openings) and its build. Schools page for the university administrator (`/admin/schools`): add, correct, close and reopen schools; add, rename, close and reopen departments. Closing either closes its openings still taking applications; a closed school or department is offered for no new opening or criterion, and an opening under one cannot be reopened until it is opened again. The opening form chooses a department from a list (HR can no longer create one by typing). Optional details on an opening: description, specialisation, pay level, further requirements, number of posts and posts reserved by category (PwD counted within the others), shown on the application form. A new CANCELLED state with a reason, final, separate from closing. The seed no longer overwrites existing schools. Migration 0014. 544 backend tests pass on SQLite and PostgreSQL. The dev database already holds two departments of the School of Computing typed as "CS" and "CS/IT": the kind of duplicate this removes. |
+| 2026-11-25 | Dev database corrected at the user's word (backup taken first): the School of Computing has two departments, CS and IT; "CS/IT" was a typing mistake and is renamed IT. OPN-00002 (Professor), meant for both, is now a whole-school opening with its five applications, since the school has only those two departments; the CS department account does not see it. Review of the build fixed: a department account could move an opening out of its own department on the edit form (now refused, and the list offers only its departments); closing a cancelled opening said "Opening closed."; the Schools page said closed schools are hidden from grants, which they are not; the counts read "taking applications" for openings past their closing date; the JSON API took a closed department. 546 backend tests pass. |
+| 2026-11-25 | Interviews built (`backend/interviews.py`, migration 0015, page `/hr/openings/{id}/interviews`). Panel per opening; an interviewer now sees candidates by panel, not by school grant (the Accounts page no longer offers grants to interviewer accounts). Appointments with reschedule history; invitation and result letters drafted for approval and also listed on the opening's emails page. Marks on four fixed criteria (30/25/25/20), entered by each member once the interview has begun, changeable until the result. Merit list by average, ties share a rank. Absent is HR's to record; "Not selected" then defaults its reason to not attending. Results SELECTED, WAITLISTED, NOT_SELECTED are application states; INTERVIEW_SCHEDULED is no longer final, and an interview may be arranged before the screening letter has gone. A result can change until its letter is sent; a waitlisted candidate can still be selected. Review fixes before commit: a withdrawn candidate stayed on the merit list; the emails page linked interview letters to the screening letter. 555 backend tests pass on SQLite and PostgreSQL. |
+| 2026-11-25 | Sending to many candidates built: `backend/messages.py` (one message drafted per candidate of a group, in one or more openings, with {name}, {reference}, {post} and {school} filled in; email kind MESSAGE; withdrawn applications left out); a Letters page (`/hr/letters`, in the menu) listing every unsent letter across the openings an account may see, filtered by kind, with tick-all, one-click approve and send where the account may approve, and discard; the same kind filter on each opening's emails page; and arranging several interviews at once in consecutive slots, all or none. Every email still waits for a person's approval. A group message cannot be edited one candidate at a time: discard and write it again. Review fix before commit: a refused "arrange several" form hid its own error when no candidate was left to tick. 561 backend tests pass on SQLite and PostgreSQL. |
+| 2026-11-25 | At the user's request, a message can go to candidates ticked one by one (group "Only the candidates I tick below"), across the openings the account may change, with a search; each application's page has "Write to this candidate". Withdrawn applications cannot be ticked. 563 backend tests pass on SQLite and PostgreSQL. |
+| 2026-11-25 | End-to-end check of the day's work on a throwaway copy (made-up data, fake reader, mail off, port 8765), walked in a headless browser with Back, Refresh, double clicks and sign-out: schools and departments, openings with details, closing and cancelling, the panel, arranging one and several interviews, letters by kind and across openings, group and picked messages, marks, absence, the merit list, results and the panel's access ending; no sideways scroll at phone width. Two faults found and fixed: an unsent interview invitation stayed approvable after the result was recorded (now dropped with the result), and an invitation could be approved or sent after its interview had passed, been moved or been missed (now refused, with the reason shown). Shortcomings left open: the Schools page is long, with no search; interview times are not checked for clashes; the number of posts and reserved posts are not checked against the candidates selected; panel members get no email of their own; marks criteria are fixed in the code. 565 backend tests. |
+| 2026-11-26 | The six shortcomings fixed (migration 0016: interview length, `interview_criteria`, `job_openings.marking_scheme`): Schools page folded with a search by the start of words; interviews have a length and may not overlap for the same opening or a panel member in common; "Selected" keeps to the posts and leaves room for reserved ones not yet filled, and the page says why it is not offered; "Email the panel their schedule" (staff mail, needs a mail server); the marking scheme kept by HR administrators on the University criteria page and copied to an opening at its first marks; any waiting letter opened on its own page (`/hr/letters/{id}`) to change, approve or discard. The user confirmed the 21 schools, which match the university's website (Academics menu). Walked in the browser on a throwaway copy after the power cut of 2026-11-25; no damaged file found. 573 backend tests. |
+| 2026-11-26 | The candidate's side built (`backend/applicant.py`, migration 0017): a private signed link per application (`/my/{code}`), signed with APPLICANT_LINK_KEY or a key file beside the resumes; shown on the "Application received" page and, once PUBLIC_BASE_URL is set, in the acknowledgement and the invitation; `/my` sends a lost link again to the address on the application (the same answer whether or not it matched). The status page says only what a sent letter has said. The candidate withdraws, or answers the invitation (a note is required to decline); HR sees the answer on the Interviews page. A privacy notice on the form, ticked before applying and recorded (PRIVACY_CONTACT and DATA_RETENTION to be set by the university; it names Google's Gemini service as the resume reader). Not on the Google Form, which has no notice. Found in the browser walk and fixed: the page sent "Referrer-Policy: no-referrer", so browsers posted its forms with "Origin: null" and the same-origin check refused the answer and the withdrawal; now "same-origin". 582 backend tests. |
+| 2026-11-26 | At the user's word the privacy notice is cut to its first paragraph (what is collected and why); the points on the Gemini reader, who sees the data, how long it is kept and whom to write to are no longer shown. The user's retention rule, recorded here: applications are kept in the university's records for a long time, to show who applied, when, and for which post. PostgreSQL: 582 backend tests pass. |
+| 2026-11-26 | Step 1 of the fuller form built (`backend/form_details.py`, migration 0018, `applications.form_details`): email and phone typed twice; UG and PG (degree, subject, university or college, year, percentage or CGPA with its scale), Ph.D. status and details, NET/SET/SLET, up to six posts held; parts shown only for the answers that need them; a "check your details" sheet before sending, which says nothing can be changed afterwards; HR sees the statements on the application's page. Only on the university's own form. Found in the browser and fixed: the check sheet used the toast style and a grid meant for another list, so it ran off the screen. 603 backend tests. |
+| 2026-11-26 | Step 2 built (`backend/documents.py`, migration 0019, `application_documents`): upload boxes on the form that show only for the answers that call for them (a file chosen for a part that no longer applies is dropped); the photograph, Bachelor's and Master's certificates always; Ph.D., NET/SET, caste or category, disability certificates and experience letters when claimed; a publication list if wished. Type read from the file's first bytes; 500 KB the photo, 2 MB a document, 15 MB in all; stored encrypted beside the resumes, so backups take them. HR sees and opens them on the application's page; the panel sees the photograph, and the other documents only if the university allows it on "What the interview panel sees" (hidden by default: the caste and disability certificates are among them). The resume is now said to be missing together with every other mistake, not only once the rest is right. Found and fixed: the "upload your …" message lower-cased the first letter ("nET", "ph.D."). 607 backend tests. |
+| 2026-11-26 | Step 3 built (`backend/crosscheck.py`; no new table): HR records each document as "checked: matches" or "problem" (a note required), with who and when; the form's Ph.D. status and year, NET/SET/SLET, Master's marks and year, and the length of the posts listed are compared with the Gate 1 reading, and each difference is said in words on the application's page (marks within one point, or a CGPA within 0.1, are not counted as different); the opening's list and the merit list show differences, documents with a problem and documents not yet checked. Found in the browser and fixed: the documents and differences sat in the narrow side column, which also hid them when that column is not shown; they are now in the main column. 611 backend tests. |
+| 2026-11-26 | User-testing pass over everything built on 2026-11-25 and 2026-11-26, on a throwaway copy (made-up data, fake reader) with mail going to a local catch-all on 127.0.0.1:2525 and nowhere else: one candidate taken from the full form with documents through reading, assessment, decision, invitation, their answer, marks, document checks, result and a group message, with every letter sent by the app's own mail path (acknowledgement, the link sent again, decision, invitation, panel schedule, result, message); then every page as each kind of account, on desktop and phone (server errors, JavaScript errors, sideways scroll): none found. One fault found by reading the code and fixed: the "send my link again" email carried only the second half of the address when the site has no public address set. 611 backend tests pass on SQLite and PostgreSQL. |
+| 2026-11-26 | Finishing a hiring round built (migrations 0020-0021; `backend/merit.py`, `offers.py`, `reports.py`): the merit list as a page to print or save as PDF (landscape) and an Excel file, with every member's marks by criterion and lines to sign; the offer of appointment (pay, joining date, answer-by date, where to report) drafted for approval, answered on the candidate's private link, a declined offer freeing the post; the dashboard's "after the interview" columns and an "interviews" sheet in the opening's Excel file; a Reports page (reserved posts against selections; average days per stage); the printable record of an opening; what the panel sees set per opening by the university administrator; HR asking a candidate who applied without the form for the statements and documents, which they give on their private link (a letter of its own kind, REQUEST). The show-and-hide logic of the application form moved into app.js so the candidate's page uses it too. Walked in the browser with mail to the local catch-all; found and fixed: the merit table ran off the page. 619 backend tests. |
+| 2026-11-26 | Review for loopholes before hosting on this machine (the user chose "local host"). Every page and action added on 2026-11-25 and 2026-11-26 tried by an account of another school, a view-only account, an interviewer not on the panel, and someone not signed in: none could see or change anything (new test file `test_backend_loopholes.py`). Three loopholes found and fixed: an offer letter not yet sent is withdrawn when the result changes from "selected", the result cannot be changed once the offer letter has gone, and an offer letter cannot be approved or sent for a candidate no longer selected or who has answered; "send my link again" sends at most once in ten minutes for an application, so the page cannot fill someone's mailbox; the merit list's Excel file and the "interviews" sheet write what a candidate typed as text, never as a formula (as the other sheets already did). |
+| 2026-11-26 | At the user's word, test mode now behaves like the real app (reverses the 2026-10-07 rule that a test copy left the letter approved): `emails.send` sends only to EMAIL_REDIRECT_TO, then marks the letter sent, moves a decided application to CONTACTED and lets the candidate's page act on it (answer an invitation or an offer). Such a letter is never sent to the candidate later. The subject of a test copy names the address it would have gone to. Pages say "Sent (test copy)". The letters in the dev database that had gone out only as test copies were marked sent in the same way. Rewording: Gemini's error code is now logged, and the message says whether Google was busy, the free allowance was used up, or the request was refused. |
+| 2026-11-26 | Clean-up step 1 (docs/UX_CLEANUP_PLAN.md): overlaps and parts running off the page fixed. Menu: Dashboard, Openings, Letters, Reports in the bar, the rest under "More" (it ran under the account name for the university administrator). Dashboard tables split before and after the interview; Reports with shorter headings and tables that scroll in their box; the photo on its own line above the documents table; the interview marks table as cards on a phone; tabs wrap on a phone; a short hint in the schools search. Checked on every page at 1280, 1440 and 390 wide. |
+| 2026-11-26 | Clean-up step 2: **Home** (`backend/home.py`, `home.html`) is every staff account's first page and the first menu item: what waits for this person, each counted per opening over the openings they may see, shown only to an account that may do it, with a link to where it is done; then the openings in use. The Dashboard leaves the menu: its counts (`_counts.html`, now limited to an account's own openings unless it is an administrator) head the Reports page, and `/hr/dashboard` leads to Reports. `?show=needs` opens an opening's list on "Needs decision". New tests: `test_backend_home.py`. |
+| 2026-11-26 | Clean-up step 3, letters in one place: `/hr/letters/{id}` is the one page that changes, rewords, approves or discards a letter (reword moved there; `back` returns to the page it was opened from, a page of this site only). The application lists its letters as lines; Interviews shows a line per letter. `/hr/letters` takes `opening=` and `with_sent=1` ("sent" is a one-time message word the page strips from the address); `/hr/openings/{id}/emails` leads there, and its template is removed. The old POST addresses for one application's letter and an opening's ticked letters still work (no page uses them). Found and fixed in the browser: a helper placed under the letter page's route made the page answer 422. 630 backend tests. |
+| 2026-11-26 | Clean-up step 4: `_opening_head.html` (head and four tabs) on the opening's Applications, Interviews, Letters (`/hr/letters?opening=`) and new Settings (`/hr/openings/{id}/settings`, `opening_settings.html`) pages; close, reopen, cancel and move-all return to Settings; a new opening lands on Settings; editing returns there unless applications wait to be assessed again. Interviews: folded panels and one row per candidate with `_next_step` (a letter counts as waiting only if it can still be sent). New tests: `test_backend_opening_tabs.py`. 634 backend tests. |
+| 2026-11-26 | Clean-up step 5: the application's page (`review.html`) has one "where it stands" line with one button, and five tabs (Summary, Documents and form, Resume details, Letters, History); documents are recorded with a Matches button or a problem with a note, and all unchecked ones at once (`/documents/check-all`). New tests: `test_backend_application_page.py`. 638 backend tests. |
+| 2026-11-26 | Clean-up step 6, fewer words: 38 of the 44 long hints shortened to one line, the rest of their words, where still needed, under a closed "More" (`details.hint-more`). The clean-up plan (docs/UX_CLEANUP_PLAN.md) is done: all six steps. 638 backend tests. |
+| 2026-11-27 | At the user's word, the trial hiring data in the dev database was cleared to start manual testing from scratch, after an encrypted backup (`backups/recruitai-backup-20261127-103130.zip.enc`, checked: database and 18 resume files): 2 openings, 18 applications with everything read from them, their assessments, decisions, letters, inbox records, jobs, corrections and history, and the 18 stored resume files. Numbering restarts at OPN-00001 and APP-000001. Kept: schools, departments, accounts and their access, rule sets, university criteria and marking scheme, what the panel sees, the institutions list. |
+| 2026-11-27 | At the user's word, documents are no longer taken: `backend/documents.py` and `_apply_documents.html` removed; the application form and the candidate's "give your details" page take no files besides the resume; the request letter asks for details only ("Ask the candidate for their details"); the application page's documents part, the document routes (view, check, mark all, the panel's), the panel's photograph and document settings, the merit list's and the Excel file's documents columns and the opening list's "document problem" badge are gone; the tab is "Form answers". The `application_documents` table stays, unused (no migration). Tests: `test_backend_documents.py` replaced by `test_backend_resume_only.py`. 634 backend tests. |
+| 2026-11-27 | At the user's word, the "not eligible" letter no longer asks the candidate to write back with a supporting document within seven days (no documents are taken). The test-only sample resume is now made once and reused: two made a second apart differ (a .docx stores the time it was saved), which made two tests fail now and then. 634 backend tests. |
+| 2026-11-27 | Automatic assessment: `assessor_service.assess_when_ready` (in a savepoint; never raises, so a fault leaves the application ready for the Assess button and never undoes what made it ready; `held()` for tests that assess on a fixed day) is called after a reading, a review or a same-person answer, corrected posts, a returned or reopened decision, a move, and a change to an opening's rules or date. Found and fixed on the way: the reading summary counted only applications left waiting, so those assessed at once went uncounted. "Form answers not yet entered" is shown until HR decides; "Enter them now" sends an assessed application back. Editing an opening returns to its Settings. New tests: `test_backend_auto_assess.py`. 641 backend tests. |
+| 2026-11-27 | docs/MANUAL_TESTING.md rewritten as a test of the whole app, area by area (A accounts … P phone, 142 steps with codes like K7), with a test-data plan (which openings and which kinds of candidates to prepare), the steps that use Gemini marked [G], and staff mail and the connected inbox flagged. |
+| 2026-11-27 | Part A fixes, at the user's word before part B: access counts only the grants an account's kind can use (the A11 fault) and changing the kind removes the rest; stronger password rules, listed and ticked only where a password is set; Add an account in one step (what it may see, a link or a temporary password with Make one for me, a summary); a welcome email with a 3-day link; a grant's level changed in place (`POST /admin/users/{id}/grants/{gid}/level`). Trial records cleaned: Yash shah 3's whole-school grant and Shourya shah's grant removed. Tests: `test_backend_accounts.py`; the test passwords now meet the rules. |
+| 2026-11-29 | Gaps from testing parts C and E, at the user's word: the Schools page lists each department on one line (name, then Rename and Close; Rename opens the name in place with Save and Cancel; no table running past the card, also at phone width); "Its application form" and "View public openings page" open in a new tab from HR pages. School HR creating interviewer accounts stays for after testing. Tests: `test_backend_testing_gaps.py`. 677 backend tests. |
+| 2026-11-29 | Gaps from testing part F, at the user's word: the application form asks for the email and the phone once (the "again" boxes and their checks removed; the check sheet names both first); a second application to the same opening goes to a page of its own, "You have already applied", with no form and no earlier reference, and a one-time **Send my link again** button that sends only to the address on the application (`intake.AlreadyApplied`, `/apply/{id}/already`, `/apply/{id}/already/link`); "Subject or branch" with examples; a "Pursuing" Ph.D. answer. Tests in `test_backend_testing_gaps.py`, `test_backend_form_details.py`, `test_backend_intake.py`. |
+| 2026-11-30 | Gap from testing, at the user's word: no teaching total is asked for when there is no teaching experience. A resume with no teaching post, or a form listing no post held (with only undated teaching posts read from the resume), counts as 0 without a question (`engine.facts.no_teaching_experience`, used by the reader, the posts editor and the application page, which says "No teaching posts found in the resume: counted as 0" or "The application form lists no post held: counted as 0"). An HR upload with undated teaching posts is still asked. APP-000011 in the dev database settled under the new rule. Tests in `test_backend_testing_gaps.py`. |
+| 2026-11-30 | Gaps from testing parts G and H, at the user's word: a "← Back to …" button on every page but Home (`back_href` / `back_label` blocks in `base.html`, named for where it goes; the trail beside it on a computer), "Go back" on the refusal and error pages when the page before was this site's (`data-go-back`); the posts editor's From and To boxes fit DD-MM-YYYY; the stray ", ." in "No form answers" removed. Tests in `test_backend_testing_gaps.py`. |
+| 2026-12-01 | Gap from testing part I, at the user's word: the same email is the same person. A resume whose email is on record is joined to that person at once and assessed (`gate1.join_same_person`, called by the reader); only a second application to the same opening is held, as "Already applied to this opening", until one copy is withdrawn (withdrawing the earlier one joins the held one). The application page lists the person's other applications ("Also applied for"). History calls the join "Joined to the applicant already on record". Old duplicate tests rewritten; new ones in `test_backend_gate1.py` and `test_backend_testing_gaps.py`. |
+| 2026-12-02 | Gaps from testing part K, at the user's word: "Write to candidates" redesigned (two tabs, a group or candidates picked, only the chosen one counting (`how` = group / pick); each row carries its openings and groups so the page counts who a group's message reaches before drafting; insert chips; a wider page). An opening's page offers **Ask them all for their details** for every candidate without the form's answers not yet asked (`applicant.ask_all_for_details`, `POST /hr/openings/{id}/ask-details`). Tests in `test_backend_bulk_letters.py`. |
+| 2026-12-02 | "Write to candidates", at the user's word: the openings as a tick-list dropdown ("2 openings chosen"), the group as a plain dropdown, on one line above the count. Tests in `test_backend_bulk_letters.py`. |
+| 2026-12-04 | Gaps from testing part L, at the user's word: every candidate letter carries the private link (`LOCAL_BASE_URL` while `PUBLIC_BASE_URL` is empty); the details form opens filled in from the resume (`applicant.details_from_resume`); the experience check compares all posts with all posts (`crosscheck._posts_read`); HR's page says who withdrew an application and when, and History lists it. Tests in `test_backend_testing_gaps.py` and `test_backend_applicant.py`. |
+| 2026-12-04 | Testing M9, at the user's word: in test mode staff mail (the panel schedule, the welcome, the password reset) goes only to `EMAIL_REDIRECT_TO`, its subject naming whom it was for, and the pages that send it say so. The old rule ("staff mail is not redirected") is withdrawn. Tests in `test_backend_testing_gaps.py`, `test_backend_accounts.py`, `test_backend_panel_policy_highlights.py`. |
+| 2026-12-04 | Gaps from testing parts L and M, at the user's word ("start building gaps, before moving to n"): signing in lands only on a page the account may open; the refusal page fits an interviewer; the merit list names a candidate HR uploaded; the mouse wheel no longer changes a mark; a row with a letter that cannot go says why; past the interview time the candidate is told only that; HR records category, disability status and state after the decision (kept in History); the result stays locked once any offer letter has gone, the offer waits for the result letter, and a changed offer says it replaces the one sent. Tests in `test_backend_testing_gaps_m.py`. Still open: the Interviews tab redesign (to plan with the user) and School HR creating interviewer accounts (after testing). |
+| 2026-12-04 | The Interviews tab redesign planned with the user: three sub-tabs (Candidates, Merit list, Panel and settings), candidates grouped by who acts, a row opening on its next step only, one help note. Built the same day at the user's word ("Build it now"). |
+| 2026-12-04 | At the user's word ("Fix it now"): an opened row on the Interviews tab is compact: where it stands and what to do side by side, letters and marks one line each, other actions as small buttons that open their form. |
+| 2026-12-04 | Checked before committing, at the user's word ("check everything ... then commit it"): static check of every module and template, every page opened by each kind of account, both test suites. Fixed: signing in now checks a page by its own route pattern (inside the included router); a category or disability status already recorded is corrected only by reopening the decision; a dead, broken duplicate of `looks_like_cgpa` removed from `llm/confidence.py`; unused imports removed; a personal address taken out of the testing guide. |

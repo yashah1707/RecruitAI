@@ -40,14 +40,28 @@
         {% if me.user_type == "INTERVIEWER" %}
         {{ item("/interview", "Short-listed candidates", at.startswith("/interview")) }}
         {% else %}
-        {% if me.is_admin %}{{ item("/hr/dashboard", "Dashboard", at.startswith("/hr/dashboard")) }}{% endif %}
-        {{ item("/hr/openings", "Openings", at == "/" or at.startswith("/hr/openings") or at.startswith("/hr/applications")) }}
-        {% if me.is_admin %}
-        {{ item("/hr/inbox", "Inbox", at.startswith("/hr/inbox"), waiting_mail) }}
-        {{ item("/hr/policy", "University criteria", at.startswith("/hr/policy")) }}
+        {{ item("/", "Home", at == "/") }}
+        {{ item("/hr/openings", "Openings", at.startswith("/hr/openings") or at.startswith("/hr/applications")) }}
+        {{ item("/hr/letters", "Letters", at.startswith("/hr/letters") or at.startswith("/hr/messages")) }}
+        {{ item("/hr/reports", "Reports", at.startswith("/hr/reports") or at.startswith("/hr/dashboard")) }}
+        {# The pages used now and then sit under "More", so the bar never runs under the account menu. #}
+        {% set more = [] %}
+        {% if me.is_admin %}{% set _ = more.append(("/hr/inbox", "Inbox", at.startswith("/hr/inbox"), waiting_mail)) %}
+        {% set _ = more.append(("/hr/policy", "University criteria", at.startswith("/hr/policy"), 0)) %}{% endif %}
+        {% set _ = more.append(("/interview", "Panel view", at.startswith("/interview"), 0)) %}
+        {% if me.manages_accounts %}{% set _ = more.append(("/admin/views", "What the panel sees", at.startswith("/admin/views"), 0)) %}
+        {% set _ = more.append(("/admin/schools", "Schools", at.startswith("/admin/schools"), 0)) %}
+        {% set _ = more.append(("/admin/users", "Accounts", at.startswith("/admin/users"), 0)) %}{% endif %}
+        {% if more|length == 1 %}{% for href, text, here, count in more %}{{ item(href, text, here, count) }}{% endfor %}
+        {% else %}
+        {% set waiting_more = more|sum(attribute=3) %}
+        <details class="menu navmore">
+          <summary{% if more|selectattr(2)|list %} aria-current="page"{% endif %}>More{% if waiting_more %}<span class="count" title="{{ waiting_more }} waiting for you"><span class="sr">(</span>{{ waiting_more }}<span class="sr">)</span></span>{% endif %}{{ ui.icon("chevron-down") }}</summary>
+          <div class="menu-panel">
+            {% for href, text, here, count in more %}{{ item(href, text, here, count) }}{% endfor %}
+          </div>
+        </details>
         {% endif %}
-        {{ item("/interview", "Panel view", at.startswith("/interview")) }}
-        {% if me.manages_accounts %}{{ item("/admin/users", "Accounts", at.startswith("/admin")) }}{% endif %}
         {% endif %}
         {% endif %}
       </nav>
@@ -68,7 +82,13 @@
       {% endif %}
     </div>
   </header>
-  {% if me %}{% set trail %}{% block trail %}{% endblock %}{% endset %}{% if trail|trim %}<p class="trail">{{ trail }}</p>{% endif %}{% endif %}
+  {# A way back, named for where it goes (asked in testing, 2026-11-30); the trail beside it for staff. #}
+  {% set back_href %}{% block back_href %}{% endblock %}{% endset %}{% set back_label %}{% block back_label %}{% endblock %}{% endset %}
+  {% set trail %}{% if me %}{% block trail %}{% endblock %}{% endif %}{% endset %}
+  {% if back_href|trim or trail|trim %}<nav class="trail" aria-label="Back">
+    {% if back_href|trim %}<a class="back" href="{{ back_href|trim }}">{{ ui.icon("arrow-left") }} Back to {{ back_label|trim }}</a>{% endif %}
+    {% if trail|trim %}<span class="crumbs">{{ trail }}</span>{% endif %}
+  </nav>{% endif %}
   <main id="content">
     {% if msg %}{% set failed = request.query_params.get("failed") or msg.startswith("Not ") %}
     <p class="notice{{ ' failed' if failed }}" role="{{ 'alert' if failed else 'status' }}" data-toast>{{ msg }}</p>{% endif %}

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from backend.models import Application
 from tests.test_backend_access import PASSWORD, SCIENCE, _account, _sign_in, _two_schools, web  # noqa: F401
 from tests.test_backend_foundation import _docx, client, engine  # noqa: F401
-from tests.test_backend_intake import DOCX, _create_opening_via_page, _data, _storage  # noqa: F401
+from tests.test_backend_intake import DOCX, _create_opening_via_page, _data, _files, _storage  # noqa: F401
 
 
 def _applications(engine) -> int:
@@ -93,7 +93,7 @@ def test_refreshing_after_an_upload_does_not_upload_again(client, engine):
 
 def test_an_applicant_can_refresh_the_received_page_without_applying_twice(client, engine):
     opening_id = _create_opening_via_page(client)
-    sent = client.post(f"/apply/{opening_id}", data=_data(), files={"resume": ("cv.docx", _docx(), DOCX)}, follow_redirects=False)
+    sent = client.post(f"/apply/{opening_id}", data=_data(), files=_files(("cv.docx", _docx(), DOCX)), follow_redirects=False)
     assert sent.status_code == 303 and sent.headers["location"].startswith(f"/apply/{opening_id}/received/")
     for _ in range(2):  # the page, and the page refreshed
         page = client.get(sent.headers["location"])
@@ -104,7 +104,7 @@ def test_an_applicant_can_refresh_the_received_page_without_applying_twice(clien
     assert len(key) == 24 and client.get(f"/apply/{opening_id}/received/{key[:-1]}x").status_code == 404
     assert client.get(f"/apply/{opening_id}/received/{key[:5]}").status_code == 404  # a guess at the start of one finds nothing
 
-    refused = client.post(f"/apply/{opening_id}", data=_data(email="nope", full_name="Typed Name"), files={"resume": ("cv2.docx", _docx() + b"2", DOCX)},
+    refused = client.post(f"/apply/{opening_id}", data=_data(email="nope", full_name="Typed Name"), files=_files(("cv2.docx", _docx() + b"2", DOCX)),
                           follow_redirects=False)
     assert refused.status_code == 303 and refused.headers["location"] == f"/apply/{opening_id}"
     form = client.get(f"/apply/{opening_id}").text
@@ -127,7 +127,7 @@ def test_a_form_sent_after_the_session_ended_leads_back_to_its_page_after_signin
     assert elsewhere.headers["location"] == "/login?expired=1&next=%2F"  # never sent off to another site's address
     r = web.post("/login", data={"email": admin.email, "password": PASSWORD, "next": f"{page}?x=1"}, follow_redirects=False)
     assert r.headers["location"] == f"{page}?x=1"
-    assert "Close this opening" in web.get(page).text  # and nothing had been done by the form that was refused
+    assert "Close this opening" in web.get(f"{page}/settings").text  # and nothing had been done by the form that was refused
 
 
 # --- a wrong address is answered with a page, not with code ---------------------
@@ -199,8 +199,8 @@ def test_the_stylesheet_keeps_wide_things_inside_the_screen(client):
     assert "form.stack { display: grid; grid-template-columns: minmax(0, 1fr);" in css  # a long option cannot widen a form
     from pathlib import Path
 
-    dashboard = Path(__file__).resolve().parent.parent / "backend" / "templates" / "dashboard.html"
-    assert '<div class="wide">' in dashboard.read_text(encoding="utf-8")  # its fourteen-column table, at any width
+    dashboard = Path(__file__).resolve().parent.parent / "backend" / "templates" / "_counts.html"
+    assert '<div class="wide">' in dashboard.read_text(encoding="utf-8")  # the count tables (on Reports), at any width
 
 
 # --- one menu, plain words, one date order ----------------------------------------
@@ -217,25 +217,28 @@ def test_every_page_has_the_same_menu_for_its_kind_of_account_and_marks_where_yo
     with Session(engine) as s:
         admin = _account(s, "Asha Admin", "UNIVERSITY_ADMIN")
         viewer = _account(s, "Vani Viewer", "SCHOOL_HR", [(SCIENCE, None, "VIEW")])
-        panel = _account(s, "Indu Interviewer", "INTERVIEWER", [(SCIENCE, None, "VIEW")])
+        panel = _account(s, "Indu Interviewer", "INTERVIEWER")
         new = _account(s, "Nita New", "HR_ADMIN", must_change=True)
 
     def links(page):
-        return re.findall(r'href="([^"]+)"', _menu(page))
+        return [h for h in re.findall(r'href="([^"]+)"', _menu(page)) if not h.startswith("#")]  # not the icons
 
     _sign_in(web, admin)
-    everything = ["/hr/dashboard", "/hr/openings", "/hr/inbox", "/hr/policy", "/interview", "/admin/users"]
-    for address in ("/hr/dashboard", "/hr/openings", f"/hr/openings/{opening_id}", f"/hr/applications/{app_id}", "/hr/inbox", "/hr/policy",
-                    "/admin/users", "/admin/views", "/interview", "/account/password", f"/hr/openings/{opening_id}/emails"):
+    everything = ["/", "/hr/openings", "/hr/letters", "/hr/reports",  # in the bar (Home first); the rest under "More"
+                  "/hr/inbox", "/hr/policy", "/interview", "/admin/views", "/admin/schools", "/admin/users"]
+    for address in ("/", "/hr/reports", "/hr/openings", f"/hr/openings/{opening_id}", f"/hr/applications/{app_id}", "/hr/inbox", "/hr/policy",
+                    "/admin/users", "/admin/views", "/admin/schools", "/interview", "/account/password",
+                    f"/hr/openings/{opening_id}/emails"):
         assert links(web.get(address).text) == everything, address
-    for address, here in (("/hr/dashboard", "Dashboard"), (f"/hr/applications/{app_id}", "Openings"), ("/hr/inbox", "Inbox"),
-                          ("/admin/views", "Accounts"), ("/interview", "Panel view")):
-        assert re.findall(r'aria-current="page">([^<(]+)', _menu(web.get(address).text)) == [here], address
+    for address, here in (("/", ["Home"]), ("/hr/reports", ["Reports"]), (f"/hr/applications/{app_id}", ["Openings"]), ("/hr/inbox", ["More", "Inbox"]),
+                          ("/admin/views", ["More", "What the panel sees"]), ("/admin/schools", ["More", "Schools"]),
+                          ("/interview", ["More", "Panel view"])):
+        assert re.findall(r'aria-current="page">([^<(]+)', _menu(web.get(address).text)) == here, address
     record = web.get(f"/hr/applications/{app_id}").text
     assert 'class="trail"' in record and f"APP-{app_id:06d}" in record.split('class="trail"')[1].split("</p>")[0]  # and where this page sits
 
     _sign_in(web, viewer)
-    assert links(web.get(f"/hr/openings/{opening_id}").text) == ["/hr/openings", "/interview"]
+    assert links(web.get(f"/hr/openings/{opening_id}").text) == ["/", "/hr/openings", "/hr/letters", "/hr/reports", "/interview"]
     _sign_in(web, panel)
     assert links(web.get("/interview").text) == ["/interview"]
     _sign_in(web, new)  # a temporary password: nothing is offered until it is changed

@@ -56,6 +56,16 @@ ACKNOWLEDGE_APPLICATIONS: bool = os.environ.get("ACKNOWLEDGE_APPLICATIONS", "tru
 # Empty means the address of the request that asked for the link, which is right on one computer.
 PUBLIC_BASE_URL: str = os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
 
+# The address the app runs at on this computer, for a letter written with no page open (an acknowledgement, an
+# invitation, an offer) while PUBLIC_BASE_URL is empty, so a candidate's letter always carries their link
+# (asked in testing, 2026-12-04).
+LOCAL_BASE_URL: str = os.environ.get("LOCAL_BASE_URL", "http://127.0.0.1:8000").strip().rstrip("/")
+
+# The privacy notice on the application form: whom to write to about one's data, and how long it is kept. Both are
+# the university's to state; until they are set, the notice says HR and the university's record-keeping rules.
+PRIVACY_CONTACT: str = os.environ.get("PRIVACY_CONTACT", "").strip()
+DATA_RETENTION: str = os.environ.get("DATA_RETENTION", "").strip()
+
 # Incoming mail (the inbox channel). Read over IMAP, read-only, and only when a person asks.
 # The login defaults to the sending account, since one mailbox often does both.
 IMAP_HOST: str = os.environ.get("IMAP_HOST", "").strip()

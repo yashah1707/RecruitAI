@@ -129,11 +129,12 @@ Read from the environment and `.env` at start-up. All optional except where note
 | `PG_BIN` | (found automatically) | The PostgreSQL `bin` folder, if `pg_dump` is not found |
 | `INSTITUTION_STATE` | `Maharashtra` | The State whose SET/SLET is valid here |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | (empty) | Sending letters; nothing is sent without them |
-| `EMAIL_REDIRECT_TO` | (empty) | Test mode: every email goes here, never to a candidate |
+| `EMAIL_REDIRECT_TO` | (empty) | Test mode: every email goes here, to candidates and staff alike (panel schedules, welcomes, password resets) |
 | `IMAP_HOST`, `IMAP_USER`, `IMAP_PASSWORD`, `IMAP_FOLDER` | (empty) | The application mailbox |
 | `GOOGLE_FORM_SENDERS` | the mailbox's own address | Who a Google Form response may come from |
 | `ACKNOWLEDGE_APPLICATIONS` | `true` | Send an acknowledgement of receipt |
-| `PUBLIC_BASE_URL` | (empty) | The address used in emailed password-reset links |
+| `PUBLIC_BASE_URL` | (empty) | The address used in emailed links (password resets, candidates' private links) |
+| `LOCAL_BASE_URL` | `http://127.0.0.1:8000` | The address a candidate's link uses while `PUBLIC_BASE_URL` is empty |
 
 Google Form set-up: [docs/GOOGLE_FORM_SETUP.md](docs/GOOGLE_FORM_SETUP.md).
 

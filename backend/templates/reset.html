@@ -1,18 +1,19 @@
 {% extends "_auth.html" %}
 {% block title %}Choose a new password · RecruitAI{% endblock %}
 {% block card %}
+{% import "_ui.html" as ui %}
       <h1>Choose a new password</h1>
       {% if not live %}
       <p class="lede">This link can no longer be used.</p>
-      <p class="panel warn">This link is no longer valid: it has been used, or more than 30 minutes have passed.
+      <p class="panel warn">This link is no longer valid: it has been used, or it has run out (a reset link works for 30 minutes, a welcome link for 3 days).
         <a href="/forgot">Ask for a new one.</a></p>
       {% else %}
       <p class="lede">For your RecruitAI account.</p>
       <form method="post" action="/reset/{{ token }}">
         {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
         <div class="field"><label for="f-new">New password</label>
-          <input id="f-new" type="password" name="new" autocomplete="new-password" minlength="{{ min }}" required autofocus aria-describedby="h-new" data-min-length="{{ min }}">
-          <span class="hint" id="h-new">At least {{ min }} characters.</span></div>
+          <input id="f-new" type="password" name="new" autocomplete="new-password" minlength="{{ min }}" required autofocus aria-describedby="rules-new" data-rules="#rules-new">
+          {{ ui.password_rules("rules-new", min) }}</div>
         <div class="field"><label for="f-again">The new password again</label>
           <input id="f-again" type="password" name="again" autocomplete="new-password" required></div>
         <button type="submit" class="block">Set the password</button>

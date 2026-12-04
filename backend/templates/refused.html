@@ -6,6 +6,8 @@
   <h1>Your account does not allow this</h1>
   <p class="panel warn">{{ message }}</p>
   <p>Nothing was changed. If you need this, ask a university administrator to change what your account is granted.</p>
-  <p class="actions"><a class="button" href="/hr/openings">Back to the openings</a></p>
+  <p class="actions"><button type="button" data-go-back hidden>{{ ui.icon("arrow-left") }} Go back</button>
+    {% set who = request.state.user|default(None) %}{% if who and who.user_type == "INTERVIEWER" %}<a class="button secondary" href="/interview">Back to my candidates</a>
+    {% else %}<a class="button secondary" href="/hr/openings">Back to the openings</a>{% endif %}</p>
 </div>
 {% endblock %}

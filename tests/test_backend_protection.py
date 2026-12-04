@@ -91,7 +91,7 @@ def test_an_encrypted_resume_is_read_and_assessed_as_usual(key, session):
     a = intake.hr_upload(session, o, [("cv.docx", _docx())])[0].application
     assert storage.is_encrypted(open(a.resume_path, "rb").read())
     jobs.run_due_jobs(session, FakeProvider(script=[_clean_result()]))
-    assert a.status in (states.EXTRACTED, states.PENDING_REVIEW)
+    assert a.status not in (states.RECEIVED, states.PARSING, states.FAILED)  # read, and assessed at once
 
 
 def test_a_missing_key_leaves_the_application_waiting_not_failed(key, session, monkeypatch):

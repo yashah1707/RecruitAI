@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Accounts · RecruitAI{% endblock %}
+{% block back_href %}/{% endblock %}{% block back_label %}Home{% endblock %}
 {% block content %}
 {% set ROLE_TONE = {"UNIVERSITY_ADMIN": "purple", "HR_ADMIN": "purple", "SCHOOL_HR": "green", "DEPARTMENT_HR": "green", "INTERVIEWER": "amber"} %}
 {% set LEVEL_SHORT = {"VIEW": "View", "VIEW_EDIT": "Edit", "APPROVE": "Approve"} %}
@@ -10,9 +11,17 @@
 {% call ui.about("How access works") %}
   <p>An administrator sees every school. A school or department HR account sees only what it is granted below, at the
   level granted: view only; view and edit (correct records, add resumes, read and assess); or also approve (decide at Gate 2 and
-  approve emails). What an account is not granted is shown to it as not found. An interviewer account sees only the
-  short-listed candidates of the schools it is granted (the level does not matter for it), and none of the HR pages.</p>
+  approve emails). What an account is not granted is shown to it as not found. An interviewer account needs no grant: it sees
+  only the short-listed candidates of the openings whose interview panel HR puts it on (on the opening's Interviews page),
+  and none of the HR pages.</p>
 {% endcall %}
+{% if made %}
+{% call ui.alert("warning" if made.get("trouble") else "success", "Account created: " ~ made.name, role="status") %}
+  <p>{{ made.email }} · {{ USER_TYPES.get(made.user_type, made.user_type) }}</p>
+  <p>{% if made.grants %}It may see: {{ made.grants|join("; ") }}.{% elif made.user_type in ("UNIVERSITY_ADMIN", "HR_ADMIN") %}It sees every school.{% else %}It sees only the interview panels HR puts it on.{% endif %}</p>
+  {% for line in made.how %}<p>{{ line }}</p>{% endfor %}
+{% endcall %}
+{% endif %}
 
 <table class="table cards">
   <thead><tr><th>Name</th><th>Kind</th><th>What it is granted</th><th>Last signed in</th><th class="act">Change</th></tr></thead>
@@ -22,10 +31,11 @@
     <tr>
       <td class="head" data-label="Name"><span class="person">{{ ui.avatar(u.name) }}<span>{{ u.name }}<span class="hint">{{ u.email }}</span>
         {% if not u.is_active %}<span class="error">Closed</span>{% endif %}
-        {% if u.must_change_password %}<span class="hint">Has a temporary password</span>{% endif %}</span></span></td>
+        {% if u.must_change_password %}<span class="hint">{{ "Has a temporary password" if u.last_login_at else "Has not chosen a password yet" }}</span>{% endif %}</span></span></td>
       <td data-label="Kind">{{ ui.badge(USER_TYPES[u.user_type], ROLE_TONE.get(u.user_type, ""), plain=True) }}</td>
       <td data-label="What it is granted">
         {% if u.user_type in ("UNIVERSITY_ADMIN", "HR_ADMIN") %}Every school.
+        {% elif u.user_type == "INTERVIEWER" %}The interview panels HR puts it on.
         {% elif not u.grants %}<span class="error">Nothing yet: this account sees no applications.</span>{% endif %}
         {% if u.grants %}
         <ul class="chips">
@@ -50,29 +60,52 @@
   </tbody>
 </table>
 
-{# One sheet an account: the same forms as before, opened by the Change button in its row. Without scripts they are on the page, one under another. #}
+{# One sheet an account, opened by the Change button in its row. Without scripts they are on the page, one under another. #}
 {% for u in users %}
 <dialog class="sheet account" id="account-{{ u.user_id }}" aria-labelledby="account-{{ u.user_id }}-title">
   <div class="dialog-head"><h2 id="account-{{ u.user_id }}-title">{{ u.name }}</h2>
     <form method="dialog"><button type="submit" class="ghost sm" aria-label="Close">{{ ui.icon("x") }}</button></form></div>
   <div class="dialog-main">
-    {% if u.user_type not in ("UNIVERSITY_ADMIN", "HR_ADMIN") %}
+    {% if u.user_type not in ("UNIVERSITY_ADMIN", "HR_ADMIN", "INTERVIEWER") %}
     <section>
-      <h3>Grant a school or department</h3>
+      <h3>What it may see</h3>
+      {% if u.grants %}
+      <ul class="grant-list">
+        {% for g in u.grants %}
+        <li>
+          <span class="where">{{ g.school.name }}{% if g.department %}, {{ g.department.name }}{% endif %}</span>
+          <form method="post" action="/admin/users/{{ u.user_id }}/grants/{{ g.id }}/level" class="level">
+            <select name="level" aria-label="Level over {{ g.school.name }}{% if g.department %}, {{ g.department.name }}{% endif %}">
+              {% for code, text in LEVELS.items() %}<option value="{{ code }}"{% if code == g.access_level %} selected{% endif %}>{{ text }}</option>{% endfor %}
+            </select>
+            <button type="submit" class="quiet sm">Save</button>
+          </form>
+          <form method="post" action="/admin/users/{{ u.user_id }}/grants/{{ g.id }}/remove">
+            <button type="submit" class="ghost sm" {{ ui.confirm(u.name ~ " will no longer see " ~ g.school.name ~ (", " ~ g.department.name if g.department else "") ~ " through this grant.", "Remove this access?", "Remove") }}>Remove</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="error">Nothing yet: this account sees no applications.</p>
+      {% endif %}
+      <h4>Add {{ "a department" if u.user_type == "DEPARTMENT_HR" else "a school or department" }}</h4>
       <form method="post" action="/admin/users/{{ u.user_id }}/grants" class="stack">
         <label>School
           <select name="school_id" required>
             <option value="">Choose…</option>
-            {% for s in schools %}<option value="{{ s.school_id }}">{{ s.name }}</option>{% endfor %}
+            {% for s in schools %}<option value="{{ s.school_id }}">{{ s.name }}{% if s.closed_at %} (closed){% endif %}</option>{% endfor %}
           </select></label>
-        <label>Department <span class="hint">(leave as "whole school" unless the grant is for one department)</span>
-          <select name="department_id">
-            <option value="">Whole school</option>
-            {% for s in schools %}{% for d in s.departments %}<option value="{{ d.department_id }}" data-school="{{ s.school_id }}">{{ s.name }}: {{ d.name }}</option>{% endfor %}{% endfor %}
+        <label>Department
+          {% if u.user_type == "DEPARTMENT_HR" %}<span class="hint">(a department HR account is granted departments, not a whole school)</span>
+          {% else %}<span class="hint">(leave as "whole school" unless the grant is for one department)</span>{% endif %}
+          <select name="department_id"{% if u.user_type == "DEPARTMENT_HR" %} required{% endif %}>
+            <option value="">{{ "Choose…" if u.user_type == "DEPARTMENT_HR" else "Whole school" }}</option>
+            {% for s in schools %}{% for d in s.departments %}<option value="{{ d.department_id }}" data-school="{{ s.school_id }}">{{ s.name }}: {{ d.name }}{% if s.closed_at or d.closed_at %} (closed){% endif %}</option>{% endfor %}{% endfor %}
           </select></label>
         <label>Level
           <select name="level" required>{% for code, text in LEVELS.items() %}<option value="{{ code }}">{{ text }}</option>{% endfor %}</select></label>
-        <button type="submit" class="quiet">Grant</button>
+        <button type="submit" class="quiet">Add</button>
       </form>
     </section>
     {% endif %}
@@ -81,7 +114,9 @@
       <form method="post" action="/admin/users/{{ u.user_id }}/update" class="stack">
         <input type="hidden" name="do" value="type">
         <label>Kind of account
-          <select name="user_type">{% for code, text in USER_TYPES.items() %}<option value="{{ code }}"{% if code == u.user_type %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></label>
+          <select name="user_type">{% for code, text in USER_TYPES.items() %}<option value="{{ code }}"{% if code == u.user_type %} selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+          <span class="hint">Access the new kind cannot use is removed: a department HR account keeps only its department grants;
+            an administrator or an interviewer keeps none.</span></label>
         <button type="submit" class="quiet">Change the kind</button>
       </form>
     </section>
@@ -89,8 +124,15 @@
       <h3>Password</h3>
       <form method="post" action="/admin/users/{{ u.user_id }}/update" class="stack">
         <input type="hidden" name="do" value="password">
-        <label>Temporary password <input type="password" name="password" autocomplete="new-password" minlength="{{ min }}" required>
-          <span class="hint">At least {{ min }} characters. Tell the person yourself; they must choose their own at the next sign-in.</span></label>
+        <label>Temporary password
+          <span class="with-button">
+            <input type="password" name="password" id="pw-{{ u.user_id }}" autocomplete="new-password" minlength="{{ min }}" required
+                   aria-describedby="rules-{{ u.user_id }}" data-rules="#rules-{{ u.user_id }}">
+            <button type="button" class="secondary sm" data-make-password="#pw-{{ u.user_id }}" hidden>Make one for me</button>
+            <button type="button" class="secondary sm" data-copy="#pw-{{ u.user_id }}" hidden>{{ ui.icon("copy") }}<span>Copy</span></button>
+          </span></label>
+        {{ ui.password_rules("rules-" ~ u.user_id, min) }}
+        <span class="hint">Tell the person yourself; they must choose their own at the next sign-in.</span>
         <button type="submit" class="quiet">Set a temporary password</button>
       </form>
     </section>
@@ -110,12 +152,14 @@
 {% endfor %}
 
 {% set nv = new_account.get("v", {}) %}
+{% set rows = nv.get("grants") or [] %}
+{% set mode = nv.get("password_mode") or ("link" if mail_configured else "temp") %}
 <dialog class="sheet drawer" id="add-account" aria-labelledby="add-account-title"{% if new_account %} data-open-now{% endif %}>
   <div class="dialog-head"><h2 id="add-account-title">Add an account</h2>
     <form method="dialog"><button type="submit" class="ghost sm" aria-label="Close">{{ ui.icon("x") }}</button></form></div>
   <div class="dialog-main">
-<form method="post" action="/admin/users" class="stack">
-  {% if new_account.get("error") %}<p class="error" role="alert">Not created. {{ new_account.error }}{% if nv %} Type the temporary password again.{% endif %}</p>{% endif %}
+<form method="post" action="/admin/users" class="stack" data-add-account>
+  {% if new_account.get("error") %}<p class="error" role="alert">Not created. {{ new_account.error }}{% if nv and mode == "temp" %} Type the temporary password again.{% endif %}</p>{% endif %}
   <label>Name <input name="name" maxlength="200" required value="{{ nv.get('name', '') }}"></label>
   <label>Email address <input type="email" name="email" maxlength="254" required autocomplete="off" value="{{ nv.get('email', '') }}"></label>
   <label>Kind of account
@@ -123,27 +167,54 @@
       <option value="">Choose…</option>
       {% for code, text in USER_TYPES.items() %}<option value="{{ code }}"{% if nv.get('user_type') == code %} selected{% endif %}>{{ text }}</option>{% endfor %}
     </select></label>
-  <label>Temporary password <input type="password" name="password" autocomplete="new-password" minlength="{{ min }}" required>
-    <span class="hint">At least {{ min }} characters. The person must choose their own when they first sign in. Nothing is emailed:
-      give it to them yourself.</span></label>
+  <p class="hint" data-shown-when="user_type" data-shown-for="UNIVERSITY_ADMIN HR_ADMIN">An administrator sees every school: there is nothing to grant.</p>
+  <p class="hint" data-shown-when="user_type" data-shown-for="INTERVIEWER">An interviewer needs no school: it sees only the short-listed
+    candidates of the openings whose interview panel HR puts it on.</p>
+
+  <fieldset data-shown-when="user_type" data-shown-for="SCHOOL_HR DEPARTMENT_HR">
+    <legend>What it may see</legend>
+    <p class="hint" data-shown-when="user_type" data-shown-for="DEPARTMENT_HR">A department HR account is granted departments: choose the department in each row.</p>
+    {% for i in range(4) %}
+    {% set r = rows[i] if i < rows|length else {} %}
+    <div class="grant-row"{% if i > 0 and not r.get('school_id') %} data-spare{% endif %}>
+      <label>School
+        <select name="school_id">
+          <option value="">Choose…</option>
+          {% for s in schools %}<option value="{{ s.school_id }}"{% if r.get('school_id') == s.school_id %} selected{% endif %}>{{ s.name }}{% if s.closed_at %} (closed){% endif %}</option>{% endfor %}
+        </select></label>
+      <label>Department
+        <select name="department_id">
+          <option value="">Whole school</option>
+          {% for s in schools %}{% for d in s.departments %}<option value="{{ d.department_id }}" data-school="{{ s.school_id }}"{% if r.get('department_id') == d.department_id|string %} selected{% endif %}>{{ d.name }}{% if s.closed_at or d.closed_at %} (closed){% endif %}</option>{% endfor %}{% endfor %}
+        </select></label>
+      <label>Level
+        <select name="level">{% for code, text in LEVELS.items() %}<option value="{{ code }}"{% if r.get('level', 'VIEW_EDIT') == code %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></label>
+    </div>
+    {% endfor %}
+    <button type="button" class="secondary sm" data-add-post hidden>{{ ui.icon("plus") }} Add another school</button>
+  </fieldset>
+
+  <fieldset>
+    <legend>How they get in</legend>
+    <label class="choice"><input type="radio" name="password_mode" value="link"{% if mode == "link" %} checked{% endif %}{% if not mail_configured %} disabled{% endif %}>
+      Email them a link to choose their own password{% if not mail_configured %} <span class="hint">(email is not set up on this system)</span>{% endif %}</label>
+    <label class="choice"><input type="radio" name="password_mode" value="temp"{% if mode == "temp" %} checked{% endif %}>
+      I will give them a temporary password</label>
+    <div class="stack" data-shown-when="password_mode" data-shown-for="temp">
+      <label>Temporary password
+        <span class="with-button">
+          <input type="password" name="password" id="pw-new" autocomplete="new-password" minlength="{{ min }}"
+                 aria-describedby="rules-new" data-rules="#rules-new">
+          <button type="button" class="secondary sm" data-make-password="#pw-new" hidden>Make one for me</button>
+          <button type="button" class="secondary sm" data-copy="#pw-new" hidden>{{ ui.icon("copy") }}<span>Copy</span></button>
+        </span></label>
+      {{ ui.password_rules("rules-new", min) }}
+      <span class="hint">Tell it to them yourself; they choose their own at first sign-in.</span>
+    </div>
+    {% if mail_configured %}<span class="hint">Either way they are sent a welcome email with a link to choose their own password (it works once, for 3 days).{% if redirect_to %} Test mode: it goes to {{ redirect_to }}, not to them.{% endif %}</span>{% endif %}
+  </fieldset>
   <button type="submit">Create the account</button>
-  <span class="hint">A school or department HR account sees nothing until you grant it a school above.</span>
 </form>
   </div>
 </dialog>
-<script>
-  // The department list offers only the departments of the school chosen. (The server refuses a mismatch either way.)
-  document.querySelectorAll("select[name=school_id]").forEach(function (school) {
-    var department = school.form && school.form.querySelector("select[name=department_id]");
-    if (!department) { return; }
-    function narrow() {
-      department.querySelectorAll("option[data-school]").forEach(function (o) {
-        o.hidden = o.disabled = o.dataset.school !== school.value;
-        if (o.disabled && o.selected) { department.value = ""; }
-      });
-    }
-    school.addEventListener("change", narrow);
-    narrow();
-  });
-</script>
 {% endblock %}

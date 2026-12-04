@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Find your application · MIT-ADT University{% endblock %}
+{% block back_href %}/apply{% endblock %}{% block back_label %}all openings{% endblock %}
+{% block home %}/apply{% endblock %}
+{% block area %}Faculty openings{% endblock %}
+{% block nav %}<a href="/apply">All openings</a>{% endblock %}
+{% block content %}
+<div class="apply-page">
+{{ ui.page_head("Find your application", "Lost the link to your application? We will email it again to the address you applied with.") }}
+<section class="panel">
+  {% if not mail_configured %}
+  {% call ui.alert("warning", "Email is not available at the moment.") %}The link cannot be sent now. Please write to Human
+    Resources, quoting your reference.{% endcall %}
+  {% endif %}
+  <form method="post" action="/my" class="stack">
+    <label>Application reference <span class="hint">(for example APP-000123)</span>
+      <input name="reference" maxlength="20" required autocomplete="off"></label>
+    <label>The email address you applied with
+      <input type="email" name="email" maxlength="254" required autocomplete="email"></label>
+    <button type="submit" class="accent">Email me the link</button>
+  </form>
+</section>
+</div>
+{% endblock %}

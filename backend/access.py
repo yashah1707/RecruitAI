@@ -122,13 +122,69 @@ def verify_password(password: str, stored: str) -> bool:
 _DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
 
 
-def check_new_password(password: str, email: str = "") -> None:
+# The rules a new password must meet (the user's decision, 2026-11-27). Shown wherever a password is set, never at sign-in;
+# passwords set before keep working, as they are checked only when one is set.
+PASSWORD_RULES = (
+    f"At least {MIN_PASSWORD} characters",
+    "A capital letter, a small letter, a number and a symbol",
+    "Not a common password, a run such as \"abcde\", \"12345\" or \"aaaa\", nor your name, your email, MIT, ADT or RecruitAI",
+)
+# Words that make a password guessable however it is dressed up ("Password@123", "Welcome#2026").
+_COMMON_WORDS = frozenset("""
+password passw0rd passcode welcome letmein admin administrator login qwerty qwertyuiop asdfgh zxcvbn iloveyou monkey
+dragon football cricket baseball master superman batman trustno1 sunshine princess shadow abc abcd abcdef abc123
+hello freedom whatever secret changeme default guest user test tester india mumbai pune delhi university college
+student teacher professor faculty recruit recruitment
+""".split())
+_RUNS = ("abcdefghijklmnopqrstuvwxyz", "0123456789", "qwertyuiop", "asdfghjkl", "zxcvbnm")
+
+
+def _has_run(text: str, length: int = 5) -> bool:
+    """A run of `length` characters in a row from the alphabet, the digits or a keyboard row, either way round."""
+    for run in _RUNS:
+        for seq in (run, run[::-1]):
+            for i in range(len(seq) - length + 1):
+                if seq[i:i + length] in text:
+                    return True
+    return False
+
+
+def password_problem(password: str, email: str = "", name: str = "") -> str | None:
+    """Why this new password is refused, in words; None if it meets every rule."""
     if len(password) < MIN_PASSWORD:
-        raise AccessError(f"Choose a password of at least {MIN_PASSWORD} characters.")
+        return f"Choose a password of at least {MIN_PASSWORD} characters."
     if len(password) > 200:
-        raise AccessError("Choose a password of at most 200 characters.")
-    if email and password.lower() == email.lower():
-        raise AccessError("The password must not be the email address.")
+        return "Choose a password of at most 200 characters."
+    if not (re.search(r"[A-Z]", password) and re.search(r"[a-z]", password) and re.search(r"\d", password)
+            and re.search(r"[^A-Za-z0-9]", password)):
+        return "Use at least one capital letter, one small letter, one number and one symbol."
+    low = password.lower()
+    letters = re.sub(r"[^a-z]", "", low)
+    if low in _COMMON_WORDS or letters in _COMMON_WORDS:
+        return "That is a common password. Choose one that is harder to guess."
+    if re.search(r"(.)\1{3,}", low) or _has_run(low):
+        return "Avoid a character four times in a row, or a run such as \"abcde\" or \"12345\"."
+    own = {w for w in re.split(r"[^a-z0-9]+", f"{(email or '').lower().split('@')[0]} {(name or '').lower()}") if len(w) >= 3}
+    if email and low == email.lower() or any(w in low for w in own):
+        return "Do not build the password from your name or your email address."
+    if "recruitai" in low or re.search(r"(?<![a-z])(mit|adt)(?![a-z])", low) or "mitadt" in letters:
+        return "Do not build the password from MIT, ADT or RecruitAI."
+    return None
+
+
+def check_new_password(password: str, email: str = "", name: str = "") -> None:
+    problem = password_problem(password, email, name)
+    if problem:
+        raise AccessError(problem)
+
+
+def make_password() -> str:
+    """A strong temporary password that meets every rule (for "Make one for me" and for links-only accounts)."""
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*?"
+    while True:
+        word = "".join(secrets.choice(alphabet) for _ in range(16))
+        if password_problem(word) is None:
+            return word
 
 
 # --- who is asking -----------------------------------------------------------
@@ -165,9 +221,12 @@ class Principal:
         return self.level(school_id, department_id) >= _RANK[needed]
 
     def sees_interview(self, school_id: str | None, department_id: int | None) -> bool:
-        """Whether this person may see the interview panel's view of a school's (or department's) short-listed candidates."""
+        """Whether an HR account may see the panel's view of a school's (or department's) short-listed candidates.
+
+        An interviewer's view is decided by the panels it is on, not by grants: backend.interviews.interviewer_may_see.
+        """
         if self.user_type == "INTERVIEWER":
-            return any(s == school_id and (d is None or d == department_id) for s, d, _ in self.grants)
+            return False
         return self.level(school_id, department_id) > 0
 
     def may_anywhere(self, needed: str) -> bool:
@@ -180,9 +239,19 @@ class Principal:
         return {s for s, d, lv in self.grants if d is None and _RANK[lv] >= _RANK[VIEW_EDIT]} if self.user_type != "INTERVIEWER" else set()
 
 
+def usable_grants(user_type: str, grants):
+    """The grants an account of this kind can use. A department HR account uses department grants only; an interviewer
+    or an administrator uses none (the panels it sits on, or every school)."""
+    if user_type in ADMIN_TYPES or user_type == "INTERVIEWER":
+        return []
+    return [g for g in grants if user_type != "DEPARTMENT_HR" or g.department_id is not None]
+
+
 def principal_of(user: User) -> Principal:
+    # Only what the kind can use counts, wherever access is decided (seeing, changing, approving, opening posts):
+    # a whole-school grant left on an account made Department HR must not still give it the whole school.
     return Principal(user_id=user.user_id, name=user.name, user_type=user.user_type, actor=f"user:{user.user_id}",
-                     grants=tuple((g.school_id, g.department_id, g.access_level) for g in user.grants))
+                     grants=tuple((g.school_id, g.department_id, g.access_level) for g in usable_grants(user.user_type, user.grants)))
 
 
 def opening_filter(principal: Principal, interview: bool = False):
@@ -192,7 +261,13 @@ def opening_filter(principal: Principal, interview: bool = False):
     """
     if principal.is_admin:
         return true()
-    if (principal.user_type == "INTERVIEWER" and not interview) or not principal.grants:
+    if principal.user_type == "INTERVIEWER":
+        if not interview:
+            return false()
+        from backend.interviews import panel_opening_ids  # the openings whose panel it is on
+
+        return JobOpening.opening_id.in_(panel_opening_ids(principal.user_id))
+    if not principal.grants:
         return false()
     return or_(*[
         JobOpening.school_id == s if d is None else and_(JobOpening.school_id == s, JobOpening.department_id == d)
@@ -210,7 +285,7 @@ def scope_of(target: JobOpening | Application) -> tuple[str | None, int | None]:
 def names(session: Session) -> dict[str, str]:
     """Audit-trail actors as people's names, for a page. Actions from before there were accounts read "HR"."""
     found = {f"user:{uid}": name for uid, name in session.execute(select(User.user_id, User.name))}
-    return {"user:hr": "HR", "system:acknowledgement": "The system", **found}
+    return {"user:hr": "HR", "system:acknowledgement": "The system", "candidate:self": "The candidate", **found}
 
 
 # --- the one place access is decided -------------------------------------------
@@ -220,10 +295,11 @@ _APPROVE_ROUTES = frozenset({
     "/hr/applications/{application_id}/approve", "/hr/applications/{application_id}/override",
     "/hr/applications/{application_id}/return", "/hr/applications/{application_id}/email",
     "/hr/applications/{application_id}/reopen-decision", "/hr/openings/{opening_id}/emails",
+    "/hr/applications/{application_id}/result", "/hr/applications/{application_id}/offer",
 })
 _EDIT_PAGES = frozenset({"/hr/openings/{opening_id}/edit"})
 _ACCOUNT_ROUTES_PREFIX = "/admin/"
-_ADMIN_PREFIXES = ("/hr/inbox", "/hr/jobs/", "/hr/policy", "/hr/dashboard")
+_ADMIN_PREFIXES = ("/hr/inbox", "/hr/jobs/", "/hr/policy")  # /hr/dashboard now only points to Reports
 _INTERVIEW_PREFIX = "/interview"
 # The JSON API that creates and reads applications directly: administrators only.
 _ADMIN_ROUTES = frozenset({"/applications", "/applications/{application_id}/read"})
@@ -236,19 +312,26 @@ def authorise(session: Session, principal: Principal, method: str, route: str, p
         return
     if route.startswith(_ACCOUNT_ROUTES_PREFIX):
         if not principal.manages_accounts:
-            raise Forbidden("Only a university administrator manages accounts.")
+            raise Forbidden("Only a university administrator manages accounts and schools.")
         return
     if route.startswith(_INTERVIEW_PREFIX):
         # Read-only pages. Which candidates appear, and which parts of their record, is settled by the page itself.
         if "application_id" in params:
             target = session.get(Application, _as_int(params["application_id"]))
-            if target is not None and not principal.sees_interview(*scope_of(target)):
-                raise OutOfScope()
+            if target is not None:
+                if principal.user_type == "INTERVIEWER":
+                    from backend.interviews import interviewer_may_see
+
+                    if not interviewer_may_see(session, principal.user_id, target):
+                        raise OutOfScope()
+                elif not principal.sees_interview(*scope_of(target)):
+                    raise OutOfScope()
         return
     if principal.user_type == "INTERVIEWER":
         if route == "/" and method == "GET":
             raise GoTo("/interview")
-        raise Forbidden("This is an interviewer account. It sees the short-listed candidates of its school, and none of the HR pages.")
+        raise Forbidden("This is an interviewer account. It sees the short-listed candidates of the openings whose interview "
+                        "panel it sits on, and none of the HR pages.")
     if route.startswith(_ADMIN_PREFIXES) or route in _ADMIN_ROUTES:
         if not principal.is_admin:
             raise Forbidden("This page is for HR administrators: it is not tied to one school.")
@@ -364,7 +447,7 @@ def create_user(session: Session, *, name: str, email: str, password: str, user_
         raise AccessError("Enter a valid email address.")
     if user_type not in USER_TYPES:
         raise AccessError("Choose the kind of account.")
-    check_new_password(password, email)
+    check_new_password(password, email, name)
     if session.scalar(select(User.user_id).where(User.email == email)) is not None:
         raise AccessError("There is already an account with this email address.")
     user = User(name=name, email=email, password_hash=hash_password(password), user_type=user_type,
@@ -372,6 +455,39 @@ def create_user(session: Session, *, name: str, email: str, password: str, user_
     session.add(user)
     session.flush()
     return user
+
+
+def create_account(session: Session, *, name: str, email: str, user_type: str, password: str | None,
+                   grants: list[tuple[str, int | None, str]]) -> User:
+    """An account and what it may see, in one step. A school or department HR account needs at least one school (a
+    department HR account, a department); an administrator or an interviewer is granted none. With no password, one is
+    made that no one knows: the person chooses their own from the welcome link (`welcome_link`)."""
+    if user_type in ("SCHOOL_HR", "DEPARTMENT_HR"):
+        if not grants:
+            raise AccessError("Choose the school this account works for" + (" and its department." if user_type == "DEPARTMENT_HR" else "."))
+        if user_type == "DEPARTMENT_HR" and any(d is None for _, d, _ in grants):
+            raise AccessError("A department HR account is granted a department, not a whole school: choose the department.")
+    else:
+        grants = []
+    if password is None:
+        user = create_user(session, name=name, email=email, password=make_password(), user_type=user_type)
+    else:
+        user = create_user(session, name=name, email=email, password=password, user_type=user_type)
+    for school_id, department_id, level in grants:
+        grant(session, user, school_id, department_id, level)
+    return user
+
+
+WELCOME_VALID_FOR = timedelta(days=3)
+
+
+def welcome_link(session: Session, user: User, now: datetime | None = None) -> str:
+    """A one-time link for a new account to choose its own password; valid for three days, unlike a reset (30 minutes)."""
+    now = now or _now()
+    token = secrets.token_urlsafe(32)
+    session.add(PasswordReset(token_hash=_token_hash(token), user_id=user.user_id, created_at=now, expires_at=now + WELCOME_VALID_FOR))
+    session.flush()
+    return token
 
 
 def create_first_administrator(session: Session, *, name: str, email: str, password: str) -> User:
@@ -386,7 +502,7 @@ def change_own_password(session: Session, user: User, current: str, new: str, ke
         raise AccessError("The current password is not right.")
     if new == current:
         raise AccessError("Choose a password different from the current one.")
-    check_new_password(new, user.email)
+    check_new_password(new, user.email, user.name)
     user.password_hash, user.must_change_password = hash_password(new), False
     # Every other place this account is signed in is signed out.
     keep = _token_hash(keep_token) if keep_token else None
@@ -398,7 +514,7 @@ def change_own_password(session: Session, user: User, current: str, new: str, ke
 
 def reset_password(session: Session, user: User, new: str) -> None:
     """An administrator sets a temporary password; the person must choose their own at the next sign-in."""
-    check_new_password(new, user.email)
+    check_new_password(new, user.email, user.name)
     user.password_hash, user.must_change_password = hash_password(new), True
     user.failed_logins, user.locked_until = 0, None
     _end_sessions(session, user)
@@ -419,17 +535,27 @@ def set_active(session: Session, user: User, active: bool) -> None:
     session.flush()
 
 
-def set_user_type(session: Session, user: User, user_type: str) -> None:
+def set_user_type(session: Session, user: User, user_type: str) -> int:
+    """Change the kind of account. The grants the new kind cannot use are removed (a department HR account keeps only
+    its department grants; an interviewer or an administrator keeps none). Returns how many were removed."""
     if user_type not in USER_TYPES:
         raise AccessError("Choose the kind of account.")
     if user.user_type == "UNIVERSITY_ADMIN" and user_type != "UNIVERSITY_ADMIN" and _other_active_account_managers(session, user) == 0:
         raise AccessError("This is the only university administrator. Make another before changing this account.")
     user.user_type = user_type
+    keep = {id(g) for g in usable_grants(user_type, user.grants)}
+    dropped = [g for g in list(user.grants) if id(g) not in keep]
+    for g in dropped:
+        user.grants.remove(g)
     session.flush()
+    return len(dropped)
 
 
 def grant(session: Session, user: User, school_id: str, department_id: int | None, level: str) -> UserSchoolAccess:
     """Give an account a level over a school, or over one department of it. A second grant on the same scope replaces the first."""
+    if user.user_type in ADMIN_TYPES or user.user_type == "INTERVIEWER":
+        raise AccessError("This kind of account is not granted schools: an administrator sees every school, and an "
+                          "interviewer sees the interview panels HR puts it on.")
     if level not in LEVELS:
         raise AccessError("Choose a level.")
     if session.get(School, school_id) is None:
@@ -447,6 +573,17 @@ def grant(session: Session, user: User, school_id: str, department_id: int | Non
     row.access_level = level
     session.flush()
     return row
+
+
+def set_grant_level(session: Session, user: User, grant_id: int, level: str) -> None:
+    """Change the level of a grant the account already has, without choosing the school again."""
+    if level not in LEVELS:
+        raise AccessError("Choose a level.")
+    row = next((g for g in user.grants if g.id == grant_id), None)
+    if row is None:
+        raise AccessError("That access is no longer on this account.")
+    row.access_level = level
+    session.flush()
 
 
 def revoke(session: Session, user: User, grant_id: int) -> None:
@@ -502,7 +639,7 @@ def finish_password_reset(session: Session, token: str, new: str, now: datetime 
     if row is None:
         raise AccessError("This link is no longer valid. Ask for a new one.")
     user = session.get(User, row.user_id)
-    check_new_password(new, user.email)
+    check_new_password(new, user.email, user.name)
     user.password_hash, user.must_change_password = hash_password(new), False
     user.failed_logins, user.locked_until = 0, None
     for other in session.scalars(select(PasswordReset).where(PasswordReset.user_id == user.user_id, PasswordReset.used_at.is_(None))):

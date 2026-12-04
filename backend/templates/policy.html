@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}University criteria · RecruitAI{% endblock %}
+{% block back_href %}/{% endblock %}{% block back_label %}Home{% endblock %}
 {% block content %}
 {{ ui.page_head("The university's own criteria", "What the university asks for a post, over and above the statutory minimum.") }}
 {% call ui.alert("info", "A criterion here can only add to the statutory minimum.") %}
@@ -35,8 +36,7 @@
 {% endif %}
 
 <h2>Norms for highlights</h2>
-<p class="hint">A research record above these figures is pointed out to HR and the panel as a highlight. A highlight is a pointer only: no rule or
-  score reads it. With no figure set, nothing is pointed out on that count. A school's own figures replace the university-wide ones for that school.</p>
+<div class="hint">A research record above these figures is shown to HR and the panel as a highlight: a pointer only, which no rule or score reads. <details class="hint-more"><summary>More</summary> With no figure set, nothing is pointed out on that count. A school's own figures replace the university-wide ones for that school.</details></div>
 {% if norms %}
 <table class="table cards">
   <thead><tr><th>For</th><th class="num">h-index above</th><th class="num">Citations above</th><th class="num">Impact factor of a first-author paper above</th></tr></thead>
@@ -78,4 +78,29 @@
   <span class="hint">This replaces all three figures for the school chosen. Leave all three empty to remove them.</span>
 </form>
 </div>
+
+<h2 id="marking">Interview marking scheme</h2>
+<section class="panel">
+  <p>What each interview panel member marks a candidate on. An opening takes a copy of this scheme when its first marks
+    are entered and keeps it, so all its candidates are marked the same way; changing it here affects only openings not
+    yet marked.</p>
+  {% set rows = scheme_refused.get("rows") or (scheme|map("list")|list) %}
+  <form method="post" action="/hr/policy/marking" class="stack">
+    {% if scheme_refused.get("error") %}<p class="error" role="alert">Not saved. {{ scheme_refused.error }}</p>{% endif %}
+    <table class="table">
+      <thead><tr><th>Criterion</th><th>Most marks</th></tr></thead>
+      <tbody>
+        {% for n in range(MAX_CRITERIA) %}
+        {% set r = rows[n] if n < rows|length else none %}
+        <tr>
+          <td><input name="label" maxlength="60" aria-label="Criterion {{ n + 1 }}" value="{{ (r[1] if r|length == 3 else r[0]) if r else '' }}"></td>
+          <td><input type="number" name="most" min="1" max="100" aria-label="Most marks for criterion {{ n + 1 }}" value="{{ (r[2] if r|length == 3 else r[1]) if r else '' }}"></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <span class="hint">Leave a row empty to drop it. Now {{ scheme|map(attribute=2)|sum }} marks in all.</span>
+    <button type="submit">Save the marking scheme</button>
+  </form>
+</section>
 {% endblock %}

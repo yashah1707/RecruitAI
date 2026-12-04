@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Application received · MIT-ADT University{% endblock %}
+{% block back_href %}/apply{% endblock %}{% block back_label %}all openings{% endblock %}
 {% block home %}/apply{% endblock %}
 {% block area %}Faculty openings{% endblock %}
 {% block nav %}<a href="/apply">All openings</a>{% endblock %}
@@ -21,6 +22,12 @@
 </dl>
 <p>Your application will be checked against the minimum qualifications and reviewed by the university.
   Selection is made by the Selection Committee at interview.</p>
+<div class="field">
+  <label for="my-link">Your private link: keep it</label>
+  {{ ui.copy_field("my-link", link, "Your private link") }}
+  <span class="hint">Keep it safe and to yourself: it shows where your application stands, and lets you answer an
+    invitation or withdraw. Lost it? It can be <a href="/my">sent again</a> to your email address.</span>
+</div>
 <p class="actions"><a class="button secondary" href="/apply">See all openings</a></p>
 </section>
 </div>
