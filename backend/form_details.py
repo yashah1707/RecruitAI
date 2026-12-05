@@ -61,7 +61,8 @@ def _education(raw: dict, level: str, errors: dict, *, needs_marks: bool = True,
            "institution": _tidy(raw.get(k("institution")), 200)}
     words = LEVELS[level]
     if not row["degree"] and level != "phd":
-        errors[k("degree")] = f"Enter the name of your {words}, for example B.Sc. or M.Tech."
+        example = "B.Sc. or B.Tech." if level == "ug" else "M.Sc. or M.Tech."  # one example for both read wrongly (testing, 2026-12-05)
+        errors[k("degree")] = f"Enter the name of your {words}, for example {example}"
     if not row["subject"]:
         errors[k("subject")] = f"Enter the subject of your {words}."
     if not row["institution"]:

@@ -105,10 +105,12 @@ def digest(session: Session, opening: JobOpening) -> dict:
             totals["shortlisted" if decided.final_outcome == "SHORTLISTED" else "not_eligible"] += 1
         if email is not None:
             totals[{"DRAFT": "emails_drafted", "APPROVED": "emails_approved", "SENT": "emails_sent"}[email.status]] += 1
+        # A withdrawn candidate keeps the decision made before they withdrew (not counted above: it no longer stands).
+        on_record = decided or gate2.decision_on_record(session, a)
         sections[where.get(a.status, "not_read")]["rows"].append({
             "a": a, "name": a.applicant_name or (personal.full_name if personal else None),
             "finding": explain(a, evaluation) if current else None,
-            "decision": decision_text(decided) if decided else None,
+            "decision": decision_text(on_record) if on_record else None,
             "email": email.status if email else None,
         })
     return {"sections": [sections[key] for key, _, _ in _SECTIONS if sections[key]["rows"]], "totals": totals}

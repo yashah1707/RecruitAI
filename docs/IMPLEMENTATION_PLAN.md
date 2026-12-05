@@ -1262,6 +1262,86 @@ Noted during part A of the user's testing and built, at the user's word, before 
       needs below them; any other action is a small button ("Change the offer…") that opens its form under it. Forms
       are at most 46rem wide; the offer's notes box is folded unless it has text; the warning is one line.
 
+- [x] **The opening's record and digest misreport withdrawn candidates and some letters** (testing N1–N4,
+      2026-12-05, OPN-00004):
+      - The record shows "Screening decision: Not decided" for APP-000018–020, though HR approved all three on
+        04-12-2026. `gate2.final_decision` returns nothing once an application is withdrawn, and
+        `reports.opening_record` uses it. Fix: show the last decision made, whatever the status now is.
+      - The record shows "Average 75, rank None" for a withdrawn candidate with marks. The merit list leaves out
+        withdrawn candidates, and `opening_record.html` prints the missing rank as "None". Fix: "not ranked
+        (withdrawn)".
+      - Under Letters sent the record shows "REQUEST, 04-12-2026": the "Request for details" kind is missing from
+        `LETTER_WORDS` in `opening_record.html`.
+      - The record shows "withdrawn by The candidate", with a capital letter mid-sentence.
+      - The record shows "Offer: Made, not answered" for APP-000019, whose offer letter was discarded and never went.
+        Fix: say whether the offer letter went.
+      - The digest's "Emails to candidates: 1 sent, 0 approved, 3 drafted" counts only the screening-decision email.
+        The opening's other letters (result, offer, invitation) are left out. Fix: call it "Screening-decision
+        emails".
+      Built 2026-12-05, at the user's word ("before moving to p, first fix gaps"): a withdrawn candidate keeps the decision in force when they withdrew
+      (`gate2.decision_on_record`) on the record, the digest (shown, not counted) and the Excel file; their marks read
+      "not ranked (withdrawn)"; every kind of letter has its name ("Request for details"); "withdrawn by the candidate"
+      and "by the system"; an offer whose letter has not gone reads "Recorded; its letter has not gone" (record and
+      Excel); the digest's count is headed "Screening-decision emails".
+- [x] **The Excel export: interview attendance and phone numbers** (testing N4, 2026-12-05, OPN-00004.xlsx):
+      - The interviews sheet gives attendance "arranged" for interviews already marked (APP-000021–023 have marks
+        and results). The interview's status stays SCHEDULED after marking. Fix: "held" once marks are in.
+      - The contact_details sheet shows a phone as "'+91 9403252133", with the apostrophe visible. Testing N5, the
+        name `=Test Name` (APP-000024) shows as "'=Test Name" on every sheet: not run as a formula, but not as typed. `export._safe`
+        prefixes text starting with + or - so it cannot run as a formula. In .xlsx the cell is already text, so only
+        "=" needs the guard there (`export.py`, `merit.py`). Fix: write such values as plain text cells, with no
+        apostrophe (openpyxl takes a string starting with "=" as a formula unless the cell is set to text).
+      Built 2026-12-05, at the user's word ("before moving to p, first fix gaps"): `export.append_row` (used by the export and the merit list) writes text
+      exactly as typed, and a cell starting with "=" is kept as text, so it never runs as a formula; an interview with
+      marks reads "held".
+- [x] **A letter that can no longer be sent is still counted as waiting for approval** (testing O2, 2026-12-05):
+      APP-000022's interview invitation says on the Letters page "This letter no longer applies … It cannot be sent",
+      yet Home counts it among "6 Letters to approve" and Openings among "OPN-00004: … 2 interview letters". Fix:
+      leave such letters out of the counts (or count them apart as "to discard"), so the number is what HR can send.
+      Built 2026-12-05, at the user's word ("before moving to p, first fix gaps"): `emails.waiting_for_approval` (Home, Openings, an opening's page) leaves out
+      a letter that no longer applies; the Letters page still lists it with why, to be discarded.
+- [x] **"Page not found" for a mistyped address looks signed out** (testing O4, 2026-12-05): signed in as an HR
+      administrator, `/admin/accounts` (no such page; Accounts is `/admin/users`) showed "Page not found" with no menu
+      and the buttons "See the faculty openings" and "Staff sign-in", as if the person were signed out. A refused
+      page for a real address keeps the menu. Fix: for an address that matches no page, show the signed-in menu and
+      "Back to Home" when someone is signed in.
+      Built 2026-12-05, at the user's word ("before moving to p, first fix gaps"): the error page recognises who is signed in from the cookie (nothing more is
+      opened), so it keeps the menu and "Back to the first page".
+- [x] **The refusal for "What the panel sees" names the wrong pages** (testing O4, 2026-12-05): an HR administrator
+      opening `/admin/views` is told "Only a university administrator manages accounts and schools", but the page sets
+      which parts of the record the panel sees. One message serves every `/admin/` address (`access.authorise`). Fix:
+      say "Only a university administrator decides what the interview panel sees" for `/admin/views` and
+      `/admin/openings/{opening_id}/panel-view`.
+      Built 2026-12-05, at the user's word ("before moving to p, first fix gaps"): as written.
+- [x] **The candidate is told to send questions about their data to a no-reply address** (testing O5, 2026-12-05): the
+      private page ends "Questions about your information: noreply…". `PRIVACY_CONTACT` is not set in `.env`, and the
+      page falls back to `SMTP_FROM`, the sending address, which nobody reads. Fix: set `PRIVACY_CONTACT` to HR's real
+      address before use; fall back to "Human Resources, <institution>" rather than the sender when it is not set.
+      Built 2026-12-05, at the user's word ("before moving to p, first fix gaps"): the fallback is "Human Resources, <institution>", as the manual already said;
+      `PRIVACY_CONTACT` is in `.env.example`. Still to do by the university: set it in `.env` to an address HR reads.
+- [ ] **Small things on the Openings page on a phone** (testing P1, 2026-12-05):
+      - "Emails waiting for your approval" joins every part with "and": "1 decision letter and 2 interview letters
+        and 1 message" (`emails.waiting_in_words`). Fix: commas, with "and" only before the last.
+      - An opening's six counts (Total, To check, To assess, To decide, Decided, Unreadable) wrap unevenly on a
+        phone, three, two and one to a line. Fix: two rows of three, or three rows of two, of equal width.
+      - An opening's four parts (Applications, Interviews, Letters, Settings) wrap three and one on a phone, so
+        Settings sits alone on a second line. Fix: one row that fits (smaller padding), or two rows of two.
+      Checked by Claude in the browser pane at 375 px on the throwaway copy (2026-12-05): Home, Openings, an
+      opening's four parts, Interviews with every row open, both applications with all five tabs, a letter, the
+      Letters list, the application form and a private link are all exactly the screen's width, nothing off the
+      side; ☰ opens the menu and More opens in place.
+- [ ] **Small things found by the rechecks** (M22–M27, N6, N7, O6, O7, 2026-12-05; all passed):
+      - An absent candidate's row opens on a form headed **Move the interview**, filled with the missed interview's
+        date and time (in the past). Fix: head it "Arrange the interview again" and leave the date empty.
+      - After **Change the offer**, until the new letter goes, the Full record and the Excel file still say "Made, not
+        answered", though the candidate cannot answer. Fix: "Changed; the new letter has not gone".
+      - A candidate's private page shows "Offer of appointment" twice, as the heading and again under it.
+- [x] **The application form's degree error gives the wrong example** (testing N5, 2026-12-05): an empty Bachelor's
+      degree says "for example B.Sc. or M.Tech." (M.Tech is a Master's), and an empty Master's degree says the same
+      (B.Sc. is a Bachelor's). `form_details._education` uses one example for both. Fix: B.Sc. or B.Tech. for the
+      Bachelor's, M.Sc. or M.Tech. for the Master's, matching the hints above the boxes.
+      Built 2026-12-05, at the user's word ("before moving to p, first fix gaps"): as written.
+
 ## Decisions
 
 | Date | Decision |
@@ -1423,3 +1503,6 @@ Noted during part A of the user's testing and built, at the user's word, before 
 | 2026-12-04 | The Interviews tab redesign planned with the user: three sub-tabs (Candidates, Merit list, Panel and settings), candidates grouped by who acts, a row opening on its next step only, one help note. Built the same day at the user's word ("Build it now"). |
 | 2026-12-04 | At the user's word ("Fix it now"): an opened row on the Interviews tab is compact: where it stands and what to do side by side, letters and marks one line each, other actions as small buttons that open their form. |
 | 2026-12-04 | Checked before committing, at the user's word ("check everything ... then commit it"): static check of every module and template, every page opened by each kind of account, both test suites. Fixed: signing in now checks a page by its own route pattern (inside the included router); a category or disability status already recorded is corrected only by reopening the decision; a dead, broken duplicate of `looks_like_cgpa` removed from `llm/confidence.py`; unused imports removed; a personal address taken out of the testing guide. |
+| 2026-12-05 | Testing N1–N4 (record, digest, merit list, Excel export of OPN-00004): noted, not built — the record drops HR's decision and prints "rank None" for withdrawn candidates, shows "REQUEST" and "by The candidate", calls a discarded offer "Made"; the digest's email count covers only the screening-decision email; the export says "arranged" for marked interviews and shows an apostrophe before a phone number. |
+| 2026-12-05 | Gaps from testing parts N and O, at the user's word ("before moving to p, first fix gaps"): the record, digest and Excel file keep HR's decision for a candidate who withdrew, name every letter, and say whether an offer's letter went; the Excel files show text as typed (no apostrophe) and "held" for a marked interview; a letter that no longer applies is not counted as waiting; a mistyped address keeps the signed-in menu; the refusal for "What the panel sees" names that page; the candidate is not pointed to the no-reply address; each degree has its own example. Tests in `test_backend_testing_gaps_n.py`. |
+| 2026-12-05 | Rechecks M22–M27, N6, N7, O6, O7 done by Claude on the throwaway copy: all passed. Three small things noted, not built: an absent candidate's form says "Move the interview" with the missed time filled in; a changed offer whose new letter has not gone still reads "Made, not answered"; the private page names the offer twice. |

@@ -21,7 +21,9 @@ approved or changed by a person, and no candidate receives anything you have not
   RecruitAI. The rules are listed under the box and ticked as you type. A password set before these rules still works.
 - After five wrong passwords, signing in is closed for 15 minutes.
 - You start on **Home**: what is waiting for you (applications to decide, letters to approve, interviews to arrange,
-  results to record, offers to make...), each with a button to where it is done, and the openings in use.
+  results to record, offers to make...), each with a button to where it is done, and the openings in use. A letter that
+  no longer applies (an invitation to an interview already held) is not counted as waiting: on **Letters** it says why,
+  and it can only be discarded.
 - The menu bar shows **Home, Openings, Letters, Reports**. The pages used now and then (Inbox, University
   criteria, Panel view, What the panel sees, Schools, Accounts) are under **More**, depending on your account.
 - Every page but Home has **← Back to …** at the top, named for where it goes: an application goes back to its
@@ -233,9 +235,14 @@ the Google Form. It says nothing about eligibility.
 ## 9. Reports
 
 - **Digest** (an opening's **Print or download**): every application grouped by where it stands, with its finding and
-  decision. Print it or save it as PDF from the browser.
+  decision. Its count of emails is of the screening-decision emails only. A candidate who withdrew still shows the
+  decision HR made before; it is not counted among the decided. Print it or save it as PDF from the browser.
+- **Full record of the opening**: every application with its decision, interview, result, offer and the letters that
+  went, each with who and when. A withdrawn candidate keeps HR's decision and their marks, "not ranked (withdrawn)". An
+  offer whose letter has not gone says "Recorded; its letter has not gone".
 - **Everything, as an Excel file** (an opening's **Print or download**): the full record of every application, with findings,
-  clauses and decisions. Listed in order of receipt, with no rank.
+  clauses and decisions. Listed in order of receipt, with no rank. Text shows exactly as typed (a name starting with
+  "=", a phone starting with "+"), never as a formula. An interview with marks reads "held".
 - **Reports**: counts by school, opening and channel (across the university for administrators, your own openings
   otherwise), reserved posts, and how long each stage takes. No candidate is named.
 

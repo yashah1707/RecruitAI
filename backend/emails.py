@@ -355,17 +355,22 @@ def waiting_for_approval(session: Session) -> dict[int, dict[str, int]]:
     """Per opening, how many letters are drafts no one has approved yet: {opening_id: {"acknowledgements": n, "decisions": n}}.
 
     A draft is the one state in which a letter waits on a person and on nothing
-    else, so this is what the pages point to. A withdrawn application has none.
+    else, so this is what the pages point to. A withdrawn application has none,
+    and a letter that no longer applies (an invitation to an interview already
+    held, an offer already answered) is not counted: it can only be discarded,
+    and counting it promised HR one more letter to send (seen in testing, 2026-12-05).
     """
     found: dict[int, dict[str, int]] = {}
     rows = session.execute(
-        select(Application.opening_id, EmailDraft.kind)
+        select(Application.opening_id, EmailDraft)
         .join(Application, Application.application_id == EmailDraft.application_id)
         .where(EmailDraft.status == "DRAFT", Application.opening_id.is_not(None), Application.status != states.WITHDRAWN)
     )
-    for opening_id, kind in rows:
+    for opening_id, draft in rows:
+        if _invitation_out_of_date(draft):
+            continue
         bucket = found.setdefault(opening_id, {"acknowledgements": 0, "decisions": 0, "interview": 0, "messages": 0})
-        bucket[{ACKNOWLEDGEMENT: "acknowledgements", DECISION: "decisions", MESSAGE: "messages", REQUEST: "messages", OFFER: "interview"}.get(kind, "interview")] += 1
+        bucket[{ACKNOWLEDGEMENT: "acknowledgements", DECISION: "decisions", MESSAGE: "messages", REQUEST: "messages", OFFER: "interview"}.get(draft.kind, "interview")] += 1
     return found
 
 

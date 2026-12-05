@@ -91,7 +91,7 @@ def opening_record(session: Session, opening: JobOpening) -> dict:
     for a in session.scalars(select(Application).where(Application.opening_id == opening.opening_id)
                              .order_by(Application.application_id)):
         personal = session.get(CandidatePersonalDetails, a.candidate_id)
-        decision = gate2.final_decision(session, a)
+        decision = gate2.decision_on_record(session, a)
         interview = interviews.current_interview(session, a.application_id)
         result = interviews.current_result(session, a.application_id)
         offer = offers.current(session, a.application_id)
@@ -100,6 +100,7 @@ def opening_record(session: Session, opening: JobOpening) -> dict:
         rows.append({"a": a, "name": a.applicant_name or (personal.full_name if personal else None), "decision": decision,
                      "interview": interview, "average": interviews.average(interview) if interview and interview.status == interviews.SCHEDULED else None,
                      "result": result, "offer": offer, "letters": sent,
+                     "offer_sent": offer is not None and emails.last_sent(session, a.application_id, emails.OFFER) is not None,
                      "withdrawn_by": next((t.actor for t in reversed(a.transitions) if t.to_state == states.WITHDRAWN), None)})
     merit = {r["a"].application_id: r["rank"] for r in interviews.merit_list(session, opening)}
     return {"o": opening, "rows": rows, "merit": merit, "panel": interviews.panel(session, opening.opening_id),

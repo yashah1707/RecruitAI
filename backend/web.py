@@ -2437,9 +2437,28 @@ def install(app) -> None:
     from fastapi.responses import JSONResponse
     from starlette.exceptions import HTTPException as StarletteHTTPException
 
+    def _recognise(request: Request) -> None:
+        """Who is signed in, for an answer given before any page ran (an address that matches no page): so the page
+        keeps the person's menu and "Back to the first page", instead of looking signed out (seen in testing,
+        2026-12-05). Only recognised: nothing is opened that the account may not see."""
+        if getattr(request.state, "user", None) is not None or not request.cookies.get(access.COOKIE):
+            return
+        make = request.app.dependency_overrides.get(get_session, get_session)
+        sessions = make()
+        try:
+            account = access.user_for_token(next(sessions), request.cookies.get(access.COOKIE))
+            if account is not None and not account.must_change_password:
+                request.state.user = access.principal_of(account)
+        except Exception as exc:  # the error page must still be shown
+            logger.error("error_page_user_lookup_failed error=%s", describe_error(exc))
+        finally:
+            sessions.close()
+
     def _problem(request: Request, status: int, detail=None):
         if request.url.path.startswith(_API_PREFIXES):
             return JSONResponse({"detail": detail if detail is not None else _PROBLEMS.get(status, ("",))[0]}, status_code=status)
+        if status < 500:
+            _recognise(request)
         title, text = _PROBLEMS.get(status, _PROBLEMS[500 if status >= 500 else 422])
         return templates.TemplateResponse(request, "error.html", {"title": title, "text": text}, status_code=status)
 
@@ -2543,7 +2562,8 @@ def _privacy() -> dict:
     return {"INSTITUTION": settings.INSTITUTION_NAME, "LEVELS": form_details.LEVELS, "PHD_STATUSES": form_details.PHD_STATUSES,
             "EXAMS": form_details.EXAMS, "MARKS_KINDS": form_details.MARKS_KINDS, "CGPA_SCALES": form_details.CGPA_SCALES,
             "POST_ROWS": form_details.POST_ROWS,
-            "privacy_contact": settings.PRIVACY_CONTACT or settings.SMTP_FROM or f"Human Resources, {settings.INSTITUTION_NAME}",
+            # Not the sending address when none is set: that one is not read (seen in testing, 2026-12-05).
+            "privacy_contact": settings.PRIVACY_CONTACT or f"Human Resources, {settings.INSTITUTION_NAME}",
             "data_retention": settings.DATA_RETENTION or "for as long as this recruitment and the university's rules "
                                                           "for keeping its records require"}
 

@@ -370,7 +370,7 @@ def test_text_from_a_resume_cannot_become_a_spreadsheet_formula(session, tmp_pat
     a.applicant_name = "=HYPERLINK(\"http://example.org\",\"click\")"
     session.commit()
     sheet = load_workbook(io.BytesIO(opening_workbook(session, a.opening, STATE_LABELS)))["candidates"]
-    assert sheet["B2"].value.startswith("'=") and sheet["B2"].data_type == "s"
+    assert sheet["B2"].value == a.applicant_name and sheet["B2"].data_type == "s"  # as typed, kept as text
 
 
 # --- the pages ---------------------------------------------------------------

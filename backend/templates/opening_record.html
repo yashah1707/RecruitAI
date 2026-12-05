@@ -4,7 +4,8 @@
 {% block trail %}<a href="/hr/openings">Openings</a> › <a href="/hr/openings/{{ o.opening_id }}">{{ o.reference }}</a> › Record{% endblock %}
 {% set RESULT_WORDS = {"SELECTED": "Selected", "WAITLISTED": "Waitlisted", "NOT_SELECTED": "Not selected"} %}
 {% set LETTER_WORDS = {"ACKNOWLEDGEMENT": "Acknowledgement", "DECISION": "Screening decision", "INVITATION": "Interview invitation",
-  "RESULT": "Interview result", "OFFER": "Offer of appointment", "MESSAGE": "Message", "LINK": "Link sent again"} %}
+  "RESULT": "Interview result", "OFFER": "Offer of appointment", "MESSAGE": "Message", "REQUEST": "Request for details",
+  "LINK": "Link sent again"} %}
 {% block content %}
 {% call ui.page_head("Record of " ~ o.reference, DESIGNATIONS[o.designation] ~ ", " ~ o.school.name ~ (", " ~ o.department.name if o.department else "")) %}
   <button type="button" class="secondary" data-print hidden>{{ ui.icon("print") }} Print or save as PDF</button>
@@ -32,18 +33,18 @@
       {% for r in rows %}{% set a = r.a %}
       <tr>
         <td class="head" data-label="Application">{{ a.reference }}<span class="sub">{{ r.name or "Name not known" }}</span>
-          <span class="sub">Received {{ (a.created_at|ddmmyyyy).split(" ")[0] }}{% if a.status == "WITHDRAWN" %}; withdrawn{% if r.withdrawn_by %} by {{ people.get(r.withdrawn_by, r.withdrawn_by) }}{% endif %}{% endif %}</span></td>
+          <span class="sub">Received {{ (a.created_at|ddmmyyyy).split(" ")[0] }}{% if a.status == "WITHDRAWN" %}; withdrawn{% if r.withdrawn_by %}{% set who = people.get(r.withdrawn_by, r.withdrawn_by) %} by {{ who[:1].lower() ~ who[1:] if who.startswith("The ") else who }}{% endif %}{% endif %}</span></td>
         <td data-label="Screening decision">{% if r.decision %}{{ "Short-listed" if r.decision.final_outcome == "SHORTLISTED" else "Not eligible" }}
             <span class="sub">{{ {"APPROVED": "as assessed", "OVERRIDDEN": "overridden", "DECIDED": "decided by HR"}.get(r.decision.action, r.decision.action) }}, by {{ people.get(r.decision.actor, r.decision.actor) }}, {{ (r.decision.decided_at|ddmmyyyy).split(" ")[0] }}</span>
             {% if r.decision.justification %}<span class="sub">{{ r.decision.justification }}</span>{% endif %}
           {% else %}<span class="hint">Not decided</span>{% endif %}</td>
         <td data-label="Interview">{% if r.interview %}{{ (r.interview.scheduled_at|ddmmyyyy) }}
-            <span class="sub">{{ "Absent" if r.interview.status == "ABSENT" else ("Average " ~ ("%g"|format(r.average)) ~ ", rank " ~ merit.get(a.application_id) if r.average is not none else "Not marked") }}</span>
+            <span class="sub">{{ "Absent" if r.interview.status == "ABSENT" else ("Average " ~ ("%g"|format(r.average)) ~ (", rank " ~ merit[a.application_id] if a.application_id in merit else (", not ranked (withdrawn)" if a.status == "WITHDRAWN" else ", not ranked")) if r.average is not none else "Not marked") }}</span>
           {% else %}—{% endif %}</td>
         <td data-label="Result">{% if r.result %}{{ RESULT_WORDS.get(r.result.result, r.result.result) }}
             <span class="sub">by {{ people.get(r.result.decided_by, r.result.decided_by) }}, {{ (r.result.decided_at|ddmmyyyy).split(" ")[0] }}</span>
             {% if r.result.reason %}<span class="sub">{{ r.result.reason }}</span>{% endif %}{% else %}—{% endif %}</td>
-        <td data-label="Offer">{% if r.offer %}{{ {"ACCEPTED": "Accepted", "DECLINED": "Declined"}.get(r.offer.reply, "Made, not answered") }}
+        <td data-label="Offer">{% if r.offer %}{{ {"ACCEPTED": "Accepted", "DECLINED": "Declined"}.get(r.offer.reply, "Made, not answered" if r.offer_sent else "Recorded; its letter has not gone") }}
             <span class="sub">Joining {{ r.offer.joining_date.strftime("%d-%m-%Y") }}</span>{% else %}—{% endif %}</td>
         <td data-label="Letters sent">{% for d in r.letters %}<span class="sub">{{ LETTER_WORDS.get(d.kind, d.kind) }}, {{ (d.sent_at|ddmmyyyy).split(" ")[0] }}</span>{% else %}—{% endfor %}</td>
       </tr>

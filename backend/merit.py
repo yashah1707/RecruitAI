@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from backend import interviews
 from backend.models import CandidatePersonalDetails, JobOpening, User
-from backend.export import _safe  # text a spreadsheet shows as typed, never runs as a formula
+from backend.export import append_row  # text a spreadsheet shows as typed, never runs as a formula
 from backend.reporting import RANKS
 
 _HEADER = PatternFill("solid", fgColor="EDE7F6")
@@ -59,7 +59,7 @@ def workbook(data: dict) -> bytes:
             mark = r["by_member"].get(member.user_id)
             line += [mark.scores.get(key) if mark else None for key, _, _ in data["scheme"]] + [mark.total if mark else None]
         line += [r["average"], interviews.RESULTS.get(r["result"].result) if r["result"] else "Not yet"]
-        ws.append([_safe(v) for v in line])
+        append_row(ws, line)
     header_row = 4
     for cell in ws[header_row]:
         cell.font, cell.fill = Font(bold=True), _HEADER

@@ -345,18 +345,18 @@ Candidates to cover (use your resumes; the exact person does not matter, the kin
 
 Rechecks of the gaps built after part M (2026-12-04):
 
-- [ ] M22. Signed out, open an HR page's address, then sign in as the interviewer → their own candidates, not a
+- [x] M22. Signed out, open an HR page's address, then sign in as the interviewer → their own candidates, not a
       refusal. Typing an HR address by hand → the refusal says "the openings whose interview panel it sits on" and
       offers **Back to my candidates**.
-- [ ] M23. As the interviewer, click a mark box and turn the mouse wheel → the page scrolls; the mark stays.
-- [ ] M24. The merit list on the Interviews tab shows the name of a candidate HR uploaded (APP-000015).
-- [ ] M25. A short-listed candidate HR uploaded, before any result → the application page's side panel → **Record the
+- [x] M23. As the interviewer, click a mark box and turn the mouse wheel → the page scrolls; the mark stays.
+- [x] M24. The merit list on the Interviews tab shows the name of a candidate HR uploaded (APP-000015).
+- [x] M25. A short-listed candidate HR uploaded, before any result → the application page's side panel → **Record the
       category, disability status or state** → choose one → "Recorded: category."; **History** lists it with you
       and the time.
-- [ ] M26. A candidate whose offer has gone, not yet answered → **Change the offer** → the new letter says "This offer
+- [x] M26. A candidate whose offer has gone, not yet answered → **Change the offer** → the new letter says "This offer
       replaces the one we sent you on …"; **Change the result** is still not offered; their private page says "The
       offer of appointment is being revised" with no answer buttons, until the new letter is sent.
-- [ ] M27. (the redesign) A candidate marked absent → under **Needs you**; the row opens on **Arrange the interview**
+- [x] M27. (the redesign) A candidate marked absent → under **Needs you**; the row opens on **Arrange the interview**
       and **Record the result** (Not selected), with no word on why Selected is missing and no invitation to the
       missed interview. A candidate whose result letter has gone → under **Done**, folded; a merit-list link to them
       opens the Candidates part and their row.
@@ -369,6 +369,13 @@ Rechecks of the gaps built after part M (2026-12-04):
       **Excel**.
 - [ ] N4. **Everything, as an Excel file** → sheets for candidates and interviews, keyed by APP- reference.
 - [ ] N5. Apply once as `=Test Name` → in both Excel files the name shows exactly as typed, not as a formula.
+- [x] N6. (recheck, built 2026-12-05) **Full record** of an opening with a withdrawn candidate who had been short-listed
+      and marked → their row says "Short-listed" (not "Not decided"), "not ranked (withdrawn)" (not "rank None") and
+      "withdrawn by the candidate" (small "t"); a "Request for details" letter is named so (not "REQUEST"); an offer whose
+      letter was never sent says "Recorded; its letter has not gone". The **Digest** heads its count "Screening-decision
+      emails".
+- [x] N7. (recheck) **Everything, as an Excel file** → the `=Test Name` cell and a phone starting with "+" show with no
+      apostrophe; the interviews sheet says "held" for a marked interview.
 
 ## O. Who may see what
 
@@ -377,6 +384,13 @@ Rechecks of the gaps built after part M (2026-12-04):
 - [ ] O3. Interviewer → only the panel pages; an HR address says "Your account does not allow this".
 - [ ] O4. HR administrator → no Schools, Accounts or What the panel sees (refused).
 - [ ] O5. A candidate's private link changed by one character → "not found".
+- [x] O6. (recheck, built 2026-12-05) Signed in, type an address that does not exist (e.g. `/admin/accounts`) →
+      "Page not found" keeps your menu and "Back to the first page", no "Staff sign-in". An HR administrator opening
+      `/admin/views` is told "Only a university administrator decides what the interview panel sees".
+- [x] O7. (recheck) Home's "Letters to approve" no longer counts an invitation to an interview already held (Letters
+      still lists it, saying it cannot be sent). A private link's page ends "Questions about your information: Human
+      Resources, …" (until `PRIVACY_CONTACT` is set), not the no-reply address. The application form, with the degrees
+      empty, gives "B.Sc. or B.Tech." for the Bachelor's and "M.Sc. or M.Tech." for the Master's.
 
 ## P. On your phone
 

@@ -285,7 +285,8 @@ def scope_of(target: JobOpening | Application) -> tuple[str | None, int | None]:
 def names(session: Session) -> dict[str, str]:
     """Audit-trail actors as people's names, for a page. Actions from before there were accounts read "HR"."""
     found = {f"user:{uid}": name for uid, name in session.execute(select(User.user_id, User.name))}
-    return {"user:hr": "HR", "system:acknowledgement": "The system", "candidate:self": "The candidate", **found}
+    return {"user:hr": "HR", "system": "The system", "system:acknowledgement": "The system", "candidate:self": "The candidate",
+            **found}
 
 
 # --- the one place access is decided -------------------------------------------
@@ -299,6 +300,7 @@ _APPROVE_ROUTES = frozenset({
 })
 _EDIT_PAGES = frozenset({"/hr/openings/{opening_id}/edit"})
 _ACCOUNT_ROUTES_PREFIX = "/admin/"
+_PANEL_VIEW_ROUTES = ("/admin/views", "/admin/openings/")  # what the panel sees, for all openings or for one
 _ADMIN_PREFIXES = ("/hr/inbox", "/hr/jobs/", "/hr/policy")  # /hr/dashboard now only points to Reports
 _INTERVIEW_PREFIX = "/interview"
 # The JSON API that creates and reads applications directly: administrators only.
@@ -312,6 +314,8 @@ def authorise(session: Session, principal: Principal, method: str, route: str, p
         return
     if route.startswith(_ACCOUNT_ROUTES_PREFIX):
         if not principal.manages_accounts:
+            if route.startswith(_PANEL_VIEW_ROUTES):
+                raise Forbidden("Only a university administrator decides what the interview panel sees.")
             raise Forbidden("Only a university administrator manages accounts and schools.")
         return
     if route.startswith(_INTERVIEW_PREFIX):

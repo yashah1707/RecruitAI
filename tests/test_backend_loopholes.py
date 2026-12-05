@@ -194,9 +194,9 @@ def test_what_a_candidate_typed_reaches_the_new_spreadsheets_as_text_not_a_formu
     a.applicant_name = evil
     session.flush()
     sheet = load_workbook(BytesIO(merit.workbook(merit.build(session, opening)))).active
-    names = [c.value for row in sheet.iter_rows() for c in row if isinstance(c.value, str) and "HYPERLINK" in c.value]
-    assert names == ["'" + evil]
+    names = [(c.value, c.data_type) for row in sheet.iter_rows() for c in row if isinstance(c.value, str) and "HYPERLINK" in c.value]
+    assert names == [(evil, "s")]  # as typed, kept as text
     book = load_workbook(BytesIO(export.opening_workbook(session, opening, {})))
-    found = [c.value for ws in book.worksheets for row in ws.iter_rows() for c in row
+    found = [(c.value, c.data_type) for ws in book.worksheets for row in ws.iter_rows() for c in row
              if isinstance(c.value, str) and "HYPERLINK" in c.value]
-    assert found and all(v.startswith("'") for v in found)
+    assert found and all(v == (evil, "s") for v in found)

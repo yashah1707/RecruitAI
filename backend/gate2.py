@@ -254,3 +254,13 @@ def final_decision(session: Session, application: Application) -> HrDecision | N
     if application.status not in DECIDED:
         return None
     return next((d for d in reversed(decisions(session, application.application_id)) if d.action not in ("RETURNED", "REOPENED")), None)
+
+
+def decision_on_record(session: Session, application: Application) -> HrDecision | None:
+    """The decision in force, or for a withdrawn application the one in force when it was withdrawn: the record of
+    an opening still says that HR short-listed a candidate who later withdrew (seen in testing, 2026-12-05). None
+    where the last step was sending the decision back or reopening it."""
+    if application.status != states.WITHDRAWN:
+        return final_decision(session, application)
+    made = decisions(session, application.application_id)
+    return made[-1] if made and made[-1].action not in ("RETURNED", "REOPENED") else None

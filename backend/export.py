@@ -133,11 +133,17 @@ def _local(value: datetime | None) -> datetime | None:
     return value.astimezone().replace(tzinfo=None)
 
 
-def _safe(value: Any) -> Any:
-    """Text a spreadsheet will show as typed, never run as a formula."""
-    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@"):
-        return "'" + value
-    return value
+def append_row(ws, values) -> None:
+    """Add a row whose text shows exactly as typed and never runs as a formula.
+
+    openpyxl takes text starting with "=" for a formula; such a cell is set back to text, so it is saved as a string.
+    Text starting with "+", "-" or "@" is already saved as a string in an .xlsx file. No apostrophe is added: it
+    showed in the cell ("'+91 …", "'=Test Name"; seen in testing, 2026-12-05).
+    """
+    ws.append(list(values))
+    for cell in ws[ws.max_row]:
+        if isinstance(cell.value, str) and cell.value.startswith("="):
+            cell.data_type = "s"
 
 
 def _yes_no(value: bool | None) -> str | None:
@@ -207,7 +213,7 @@ def opening_workbook(session: Session, opening: JobOpening, state_labels: dict[s
         e, v = a.extracted, latest_evaluation(session, a.application_id)
         details = (v.details or {}) if v and (a.status in gate2.AWAITING_HR or a.status in gate2.DECIDED) else {}
         shown = v if details else None  # an assessment that was sent back is not reported as the finding
-        decided = gate2.final_decision(session, a)
+        decided = gate2.decision_on_record(session, a)  # a withdrawn candidate keeps the decision made before
         clause, _, reason = (shown.failing_clause or "").partition(": ") if shown else ("", "", "")
         qualifications = rows(CandidateQualification, CandidateQualification.qualification_id)
 
@@ -314,7 +320,7 @@ def opening_workbook(session: Session, opening: JobOpening, state_labels: dict[s
         ws = wb.create_sheet(title)
         ws.append(columns)
         for row in data:
-            ws.append([_safe(v) for v in row])
+            append_row(ws, row)
         for cell in ws[1]:
             cell.font, cell.fill = Font(bold=True), HEADER_FILL
         ws.freeze_panes = "C2"
@@ -366,7 +372,7 @@ def opening_workbook(session: Session, opening: JobOpening, state_labels: dict[s
 
 def _interview_sheet(session: Session, wb: Workbook, opening: JobOpening) -> None:
     """After short-listing: one row per short-listed candidate, with the interview, the marks, the rank and the result."""
-    from backend import interviews, offers
+    from backend import emails, interviews, offers
 
     ranks = {r['a'].application_id: r for r in interviews.merit_list(session, opening)}
     ws = wb.create_sheet('interviews')
@@ -379,13 +385,13 @@ def _interview_sheet(session: Session, wb: Workbook, opening: JobOpening) -> Non
         personal = session.get(CandidatePersonalDetails, a.candidate_id)
         i = interviews.current_interview(session, a.application_id)
         r, result, offer = ranks.get(a.application_id), interviews.current_result(session, a.application_id), offers.current(session, a.application_id)
-        ws.append([_safe(v) for v in [a.reference, a.applicant_name or (personal.full_name if personal else None),
+        append_row(ws, [a.reference, a.applicant_name or (personal.full_name if personal else None),
                    _local(interviews.as_utc(i.scheduled_at)).replace(tzinfo=None) if i else None, interviews.MODES.get(i.mode) if i else None,
-                   i.place if i else None, ({'SCHEDULED': 'arranged', 'ABSENT': 'absent'}.get(i.status) if i else 'not arranged'),
+                   i.place if i else None, (('held' if i.marks else 'arranged') if i and i.status == 'SCHEDULED' else ('absent' if i and i.status == 'ABSENT' else (None if i else 'not arranged'))),
                    ({'ATTENDING': 'will attend', 'DECLINED': 'cannot attend'}.get(i.candidate_reply) if i else None),
                    r['average'] if r else None, r['rank'] if r else None,
                    interviews.RESULTS.get(result.result) if result else None,
-                   ({'ACCEPTED': 'accepted', 'DECLINED': 'declined'}.get(offer.reply, 'made, not answered') if offer else None)]])
+                   ({'ACCEPTED': 'accepted', 'DECLINED': 'declined'}.get(offer.reply, 'made, not answered' if emails.last_sent(session, a.application_id, emails.OFFER) else 'recorded; its letter has not gone') if offer else None)])
     for cell in ws[1]:
         cell.font, cell.fill = Font(bold=True), HEADER_FILL
     ws.freeze_panes = "C2"  # like every other sheet
