@@ -173,7 +173,7 @@ def test_a_changed_offer_after_one_went_keeps_the_result_locked_and_says_it_repl
     assert "This offer replaces the one we sent you on" in changed.body
     assert "offer of appointment" in interviews.result_problem(session, a, states.WAITLISTED)
     view = applicant.view(session, a)
-    assert view["headline"] == "Offer of appointment" and "being revised" in view["text"] and not view.get("can_answer_offer")
+    assert view["headline"] == "Offer being revised" and "being revised" in view["text"] and not view.get("can_answer_offer")
     with pytest.raises(offers.OfferError):
         offers.answer(session, a, True)
     _sent(changed)
@@ -241,12 +241,15 @@ def test_an_absent_candidate_shows_no_past_invitation_and_no_word_on_why_selecte
         interviews.schedule(s, a, datetime.now() + timedelta(days=2), "IN_PERSON", "Room 1", "user:hr")
         interviews.current_interview(s, a.application_id).scheduled_at = datetime.now(timezone.utc) - timedelta(hours=2)
         interviews.mark_absent(s, a, "user:hr")
+        missed = interviews.current_interview(s, a.application_id).scheduled_at
         s.commit()
         opening_id, app_id = a.opening_id, a.application_id
     page = client.get(f"/hr/openings/{opening_id}/interviews").text
     row = page.split(f'id="app-{app_id}"')[1].split("</details>")[0]
     assert "Absent: arrange again or record" in row
-    assert "<h3>Arrange the interview</h3>" in row or "<h3>Move the interview</h3>" in row
+    # a new interview, not the missed one moved: no "Move", and no missed time to start from (rechecks, 2026-12-05)
+    assert "<h3>Arrange the interview again</h3>" in row and "Move the interview" not in row
+    assert missed.strftime("%Y-%m-%dT%H:%M") not in row
     assert "<h3>Record the result</h3>" in row and "Selected is not offered" not in row
     assert 'l-title">Invitation<' not in row  # the invitation to the missed interview can no longer go
 

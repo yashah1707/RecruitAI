@@ -9,7 +9,11 @@
    one form its next step needs, the others under "More"; one note explains how interviews work. #}
 
 
-{% macro form_title(name, r) %}{{ {"schedule": "Move the interview" if r.interview else "Arrange the interview",
+{# An absent candidate is given a new interview, not the missed one moved: the form says so and starts with no date
+   (testing M27, 2026-12-05: it said "Move the interview", filled with the missed time). #}
+{% macro schedule_words(i) %}{{ "Arrange the interview again" if i and i.status == "ABSENT" else ("Move the interview" if i else "Arrange the interview") }}{% endmacro %}
+
+{% macro form_title(name, r) %}{{ {"schedule": schedule_words(r.interview),
   "absent": "Mark absent", "result": "Change the result" if r.result else "Record the result",
   "offer": "Change the offer" if r.offer else "Make the offer of appointment"}[name] }}{% endmacro %}
 
@@ -25,7 +29,7 @@
   <form method="post" action="/hr/applications/{{ a.application_id }}/interview" class="stack">
     {% if failed %}<p class="error" role="alert">Not arranged. {{ mine.error }}</p>{% endif %}
     <div class="reserve">
-      <label>Date and time <input type="datetime-local" name="when" required value="{{ v.get('when') or (i.scheduled_at|as_input if i else '') }}"></label>
+      <label>Date and time <input type="datetime-local" name="when" required value="{{ v.get('when') or (i.scheduled_at|as_input if i and i.status != 'ABSENT' else '') }}"></label>
       <label>Minutes it lasts <input type="number" name="minutes" min="5" max="240" step="5" required value="{{ v.get('minutes') or (i.duration_minutes if i else DEFAULT_LENGTH) }}"></label>
       <label>Mode
         <select name="mode" required>
@@ -33,7 +37,7 @@
         </select></label>
     </div>
     <label>Place, or the meeting link <input name="place" maxlength="300" required value="{{ v.get('place') or (i.place if i else '') }}"></label>
-    <div><button type="submit">{{ "Move the interview" if i else "Arrange the interview" }}</button></div>
+    <div><button type="submit">{{ schedule_words(i) }}</button></div>
   </form>
 {% elif name == "result" %}
   <form method="post" action="/hr/applications/{{ a.application_id }}/result" class="stack">

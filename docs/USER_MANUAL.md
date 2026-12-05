@@ -344,8 +344,8 @@ never names, addresses or resume text). Look there first when something fails.
   research 25, communication 20), with optional comments. HR administrators change the scheme under **University
   criteria → Interview marking scheme**; an opening keeps the scheme its first marks were entered on. They can change them until the result is recorded. HR sees each member's marks and the average.
 - **Merit list.** Candidates with marks, by average, highest first. Equal averages share a rank.
-- **Mark absent** when a candidate did not come. Then arrange the interview again, or record **Not selected** (the
-  reason is recorded as not attending). Nothing is decided automatically.
+- **Mark absent** when a candidate did not come. Then **Arrange the interview again** (a new interview: the form starts
+  with no date), or record **Not selected** (the reason is recorded as not attending). Nothing is decided automatically.
 - **Record the result** (an account that may approve): Selected, Waitlisted or Not selected, with an optional reason
   for the record. A letter is drafted for approval; it never shows marks or comments. Selected says the appointment
   letter follows. The panel no longer sees the candidate. A result can be changed until its letter is sent; a
@@ -437,8 +437,8 @@ differences.
   candidate. The wording is a draft until the university gives its own format.
   The offer letter goes only after the result letter (**Send the result letter first**; ticked together, the result
   goes first). Once an offer letter has gone, the result cannot be changed. **Change the offer** after one has gone
-  drafts a revised letter saying it replaces the one sent; until it is sent the candidate sees "The offer of
-  appointment is being revised" and cannot answer.
+  drafts a revised letter saying it replaces the one sent; until it is sent the candidate sees "Offer being revised"
+  and cannot answer, and the Full record and the Excel file say "Changed; the new letter has not gone".
 - **Reports and Excel.** Reports shows, per school and opening, how many were interviewed, absent, selected,
   waitlisted, not selected, and how many accepted an offer. The opening's Excel file has an **interviews** sheet.
 - **Reports** (in the menu): reserved posts against the candidates selected, per opening; and the average days each stage

@@ -729,6 +729,10 @@ details.group > summary .grow { flex: 1 1 auto; }
 @media (max-width: 720px) {
   :root { --header-h: 56px; }
   .tabs { flex-wrap: wrap; overflow: visible; }
+  /* an opening's four parts share one row, evenly (Settings sat alone on a second line: testing P1, 2026-12-05) */
+  .tabs:has(> a) { flex-wrap: nowrap; gap: 0; }
+  .tabs > a { flex: 1 1 auto; padding: var(--s3) var(--s1); font-size: 0.8125rem; text-align: center; }
+  .tabs > a[aria-current="page"]::after { left: var(--s1); right: var(--s1); }
   .cand-head { display: none; }
   details.cand > summary { grid-template-columns: 1fr 1fr; gap: var(--s2) var(--s3); padding: var(--s3) var(--s4); }
   details.cand .c-who, details.cand .c-next { grid-column: 1 / -1; }
@@ -782,7 +786,9 @@ details.group > summary .grow { flex: 1 1 auto; }
   table.cards td.head { padding-bottom: var(--s2); font-weight: 600; }
   table.cards td.act { padding-top: var(--s2); text-align: left; white-space: normal; }
   table.cards .menu-panel { left: 0; right: auto; }
-  table.cards td > .pipe { display: flex; margin-top: 4px; }
+  /* an opening's six counts: under their label, in two even rows of three (they wrapped 3, 2, 1: testing P1, 2026-12-05) */
+  table.cards td > .pipe { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-column: 1 / -1; justify-self: stretch; margin-top: 4px; }
+  table.cards td > .pipe .pipe-cell { min-width: 0; }
 }
 @media print {
   header.top, footer.foot, .trail, form, button, .button, .toasts, .tabs, .toolbar { display: none !important; }

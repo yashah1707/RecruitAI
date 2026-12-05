@@ -2,20 +2,22 @@
 decision for a candidate who withdrew and name every letter plainly; the Excel files show text exactly as typed and
 say an interview was held; a letter that can only be discarded is not counted as waiting; a mistyped address keeps
 the signed-in menu; the refusal for "What the panel sees" names that page; the candidate is not sent to the no-reply
-address; each degree has its own example.
+address; each degree has its own example. And the small things the rechecks and the phone check found (2026-12-05): a
+changed offer whose new letter has not gone says so, the candidate's page names its state once, and the letters
+waiting are listed with commas.
 
 Made-up data only; fake provider, no network.
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 
 from openpyxl import Workbook, load_workbook
 from sqlalchemy.orm import Session
 
-from backend import emails, export, form_details, gate1, interviews, reporting, settings
+from backend import emails, export, form_details, gate1, interviews, offers, reporting, settings
 from backend.models import EmailDraft
 from backend.rules_seed import seed_rules
 from tests.test_backend_access import _account, _sign_in, web  # noqa: F401
@@ -150,3 +152,40 @@ def test_each_degree_has_its_own_example():
     assert problems["ug_degree"].endswith("for example B.Sc. or B.Tech.")
     assert problems["pg_degree"].endswith("for example M.Sc. or M.Tech.")
 
+
+
+# --- found by the rechecks and the phone check (2026-12-05) -----------------------------------------------------------
+
+
+def test_a_changed_offer_says_its_new_letter_has_not_gone_until_it_goes(session, tmp_path):
+    seed_rules(session)
+    _, a, _, _ = _selected_with_offer(session, tmp_path)
+    offer = offers.current(session, a.application_id)
+    assert offers.in_words(session, offer) == "recorded; its letter has not gone"
+    first = emails.active_draft(session, a.application_id, emails.OFFER)
+    first.status, first.sent_at = "SENT", datetime.now(timezone.utc)
+    assert offers.in_words(session, offer) == "made, not answered"
+    soon = date.today()
+    changed = offers.make(session, a, joining=soon + timedelta(days=30), answer_by=soon + timedelta(days=10),
+                          report_to="the Dean", pay_level="Level 10", notes="", actor="user:hr")
+    assert offers.in_words(session, changed) == "changed; the new letter has not gone"  # the candidate cannot answer yet
+    new = emails.active_draft(session, a.application_id, emails.OFFER)
+    new.status, new.sent_at = "SENT", datetime.now(timezone.utc)
+    assert offers.in_words(session, changed) == "made, not answered"
+    offers.answer(session, a, False)
+    assert offers.in_words(session, changed) == "declined" and offers.in_words(session, None) is None
+
+
+def test_the_candidates_page_names_its_state_once():
+    from pathlib import Path
+
+    template = (Path(__file__).resolve().parents[1] / "backend" / "templates" / "my.html").read_text(encoding="utf-8")
+    assert "<h2>Where your application stands</h2>{{ ui.badge(v.headline" in template
+    assert "<h2>{{ v.headline }}</h2>" not in template
+
+
+def test_the_letters_waiting_are_listed_with_commas_and_one_and():
+    assert emails.waiting_in_words({}) == "" and emails.waiting_in_words({"messages": 1}) == "1 message"
+    assert emails.waiting_in_words({"decisions": 1, "interview": 2}) == "1 decision letter and 2 interview letters"
+    assert (emails.waiting_in_words({"acknowledgements": 1, "decisions": 1, "interview": 2, "messages": 1})
+            == "1 acknowledgement, 1 decision letter, 2 interview letters and 1 message")

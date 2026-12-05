@@ -375,12 +375,13 @@ def waiting_for_approval(session: Session) -> dict[int, dict[str, int]]:
 
 
 def waiting_in_words(counts: dict[str, int] | None) -> str:
-    """ "1 acknowledgement and 2 decision letters", or "" when nothing waits."""
+    """ "1 acknowledgement, 2 decision letters and 1 message", or "" when nothing waits ("and" only before the last:
+    testing P1, 2026-12-05)."""
     counts = counts or {}
     parts = [f"{n} {word}{'' if n == 1 else 's'}" for n, word in (
         (counts.get("acknowledgements", 0), "acknowledgement"), (counts.get("decisions", 0), "decision letter"),
         (counts.get("interview", 0), "interview letter"), (counts.get("messages", 0), "message")) if n]
-    return " and ".join(parts)
+    return " and ".join(filter(None, (", ".join(parts[:-1]), parts[-1]))) if parts else ""
 
 
 _OUT_OF_DATE_INVITATION = ("This letter no longer applies (the interview has taken place, been moved or been missed; or the "

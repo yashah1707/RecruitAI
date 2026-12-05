@@ -36,6 +36,21 @@ def declined(session: Session, application_id: int) -> bool:
     return offer is not None and offer.reply == DECLINED
 
 
+def in_words(session: Session, offer: Offer | None) -> str | None:
+    """Where an offer stands, for the record and the Excel file (lower case). Until a changed offer's new letter goes
+    the candidate cannot answer, so it is not "made, not answered" (testing, 2026-12-05)."""
+    if offer is None:
+        return None
+    if offer.reply:
+        return {ACCEPTED: "accepted", DECLINED: "declined"}[offer.reply]
+    letter = emails.active_draft(session, offer.application_id, emails.OFFER)
+    if letter is not None and letter.status == "SENT":
+        return "made, not answered"
+    if emails.last_sent(session, offer.application_id, emails.OFFER) is not None:
+        return "changed; the new letter has not gone"
+    return "recorded; its letter has not gone"
+
+
 def make(session: Session, application: Application, *, joining: date | None, answer_by: date | None, report_to: str,
          pay_level: str, notes: str, actor: str, today: date | None = None) -> Offer:
     """Record the offer's terms and draft the letter. An earlier offer not yet answered is replaced."""

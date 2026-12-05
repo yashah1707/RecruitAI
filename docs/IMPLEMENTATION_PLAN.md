@@ -1319,7 +1319,7 @@ Noted during part A of the user's testing and built, at the user's word, before 
       address before use; fall back to "Human Resources, <institution>" rather than the sender when it is not set.
       Built 2026-12-05, at the user's word ("before moving to p, first fix gaps"): the fallback is "Human Resources, <institution>", as the manual already said;
       `PRIVACY_CONTACT` is in `.env.example`. Still to do by the university: set it in `.env` to an address HR reads.
-- [ ] **Small things on the Openings page on a phone** (testing P1, 2026-12-05):
+- [x] **Small things on the Openings page on a phone** (testing P1, 2026-12-05):
       - "Emails waiting for your approval" joins every part with "and": "1 decision letter and 2 interview letters
         and 1 message" (`emails.waiting_in_words`). Fix: commas, with "and" only before the last.
       - An opening's six counts (Total, To check, To assess, To decide, Decided, Unreadable) wrap unevenly on a
@@ -1330,12 +1330,19 @@ Noted during part A of the user's testing and built, at the user's word, before 
       opening's four parts, Interviews with every row open, both applications with all five tabs, a letter, the
       Letters list, the application form and a private link are all exactly the screen's width, nothing off the
       side; ☰ opens the menu and More opens in place.
-- [ ] **Small things found by the rechecks** (M22–M27, N6, N7, O6, O7, 2026-12-05; all passed):
+      Built 2026-12-05, at the user's word ("complete this then we'll move further"): `waiting_in_words` puts commas
+      and one "and"; on a phone the six counts sit under their label in two even rows of three, and the four parts
+      share one row (smaller type and padding; checked at 375 and 320 px).
+- [x] **Small things found by the rechecks** (M22–M27, N6, N7, O6, O7, 2026-12-05; all passed):
       - An absent candidate's row opens on a form headed **Move the interview**, filled with the missed interview's
         date and time (in the past). Fix: head it "Arrange the interview again" and leave the date empty.
       - After **Change the offer**, until the new letter goes, the Full record and the Excel file still say "Made, not
         answered", though the candidate cannot answer. Fix: "Changed; the new letter has not gone".
       - A candidate's private page shows "Offer of appointment" twice, as the heading and again under it.
+      Built 2026-12-05, at the same word: an absent candidate's form says **Arrange the interview again**, starts with no
+      date and reports "Interview arranged"; `offers.in_words` gives the record and the Excel file "changed; the new
+      letter has not gone"; every state of the private page was named twice (heading and badge), so the heading is now
+      "Where your application stands" and the revising state is "Offer being revised" (amber).
 - [x] **The application form's degree error gives the wrong example** (testing N5, 2026-12-05): an empty Bachelor's
       degree says "for example B.Sc. or M.Tech." (M.Tech is a Master's), and an empty Master's degree says the same
       (B.Sc. is a Bachelor's). `form_details._education` uses one example for both. Fix: B.Sc. or B.Tech. for the
@@ -1506,3 +1513,4 @@ Noted during part A of the user's testing and built, at the user's word, before 
 | 2026-12-05 | Testing N1–N4 (record, digest, merit list, Excel export of OPN-00004): noted, not built — the record drops HR's decision and prints "rank None" for withdrawn candidates, shows "REQUEST" and "by The candidate", calls a discarded offer "Made"; the digest's email count covers only the screening-decision email; the export says "arranged" for marked interviews and shows an apostrophe before a phone number. |
 | 2026-12-05 | Gaps from testing parts N and O, at the user's word ("before moving to p, first fix gaps"): the record, digest and Excel file keep HR's decision for a candidate who withdrew, name every letter, and say whether an offer's letter went; the Excel files show text as typed (no apostrophe) and "held" for a marked interview; a letter that no longer applies is not counted as waiting; a mistyped address keeps the signed-in menu; the refusal for "What the panel sees" names that page; the candidate is not pointed to the no-reply address; each degree has its own example. Tests in `test_backend_testing_gaps_n.py`. |
 | 2026-12-05 | Rechecks M22–M27, N6, N7, O6, O7 done by Claude on the throwaway copy: all passed. Three small things noted, not built: an absent candidate's form says "Move the interview" with the missed time filled in; a changed offer whose new letter has not gone still reads "Made, not answered"; the private page names the offer twice. |
+| 2026-12-05 | The small things from the rechecks and the phone check, at the user's word ("complete this then we'll move further"): an absent candidate's form says Arrange the interview again, with no date; a changed offer whose new letter has not gone says so in the record and Excel; the private page names its state once; letters waiting are listed with commas; on a phone an opening's counts sit in two even rows and its four parts in one row. Tests added; checked in the browser on the copy. |

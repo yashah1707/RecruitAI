@@ -44,7 +44,7 @@
         <td data-label="Result">{% if r.result %}{{ RESULT_WORDS.get(r.result.result, r.result.result) }}
             <span class="sub">by {{ people.get(r.result.decided_by, r.result.decided_by) }}, {{ (r.result.decided_at|ddmmyyyy).split(" ")[0] }}</span>
             {% if r.result.reason %}<span class="sub">{{ r.result.reason }}</span>{% endif %}{% else %}—{% endif %}</td>
-        <td data-label="Offer">{% if r.offer %}{{ {"ACCEPTED": "Accepted", "DECLINED": "Declined"}.get(r.offer.reply, "Made, not answered" if r.offer_sent else "Recorded; its letter has not gone") }}
+        <td data-label="Offer">{% if r.offer %}{{ r.offer_words[:1]|upper }}{{ r.offer_words[1:] }}
             <span class="sub">Joining {{ r.offer.joining_date.strftime("%d-%m-%Y") }}</span>{% else %}—{% endif %}</td>
         <td data-label="Letters sent">{% for d in r.letters %}<span class="sub">{{ LETTER_WORDS.get(d.kind, d.kind) }}, {{ (d.sent_at|ddmmyyyy).split(" ")[0] }}</span>{% else %}—{% endfor %}</td>
       </tr>

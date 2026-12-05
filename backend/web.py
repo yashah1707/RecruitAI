@@ -1691,7 +1691,8 @@ def interview_schedule(application_id: int, when: str = Form(""), mode: str = Fo
         moment = datetime.fromisoformat(typed) if typed else None
     except ValueError:
         moment = None
-    again = interviews.current_interview(session, application_id) is not None
+    previous = interviews.current_interview(session, application_id)
+    again = previous is not None and previous.status != interviews.ABSENT  # after an absence it is a new one
     try:
         if typed and moment is None:
             raise interviews.InterviewError("Enter a valid date and time.")

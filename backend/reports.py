@@ -100,7 +100,7 @@ def opening_record(session: Session, opening: JobOpening) -> dict:
         rows.append({"a": a, "name": a.applicant_name or (personal.full_name if personal else None), "decision": decision,
                      "interview": interview, "average": interviews.average(interview) if interview and interview.status == interviews.SCHEDULED else None,
                      "result": result, "offer": offer, "letters": sent,
-                     "offer_sent": offer is not None and emails.last_sent(session, a.application_id, emails.OFFER) is not None,
+                     "offer_words": offers.in_words(session, offer),
                      "withdrawn_by": next((t.actor for t in reversed(a.transitions) if t.to_state == states.WITHDRAWN), None)})
     merit = {r["a"].application_id: r["rank"] for r in interviews.merit_list(session, opening)}
     return {"o": opening, "rows": rows, "merit": merit, "panel": interviews.panel(session, opening.opening_id),

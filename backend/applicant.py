@@ -129,7 +129,7 @@ def view(session: Session, application: Application, now: datetime | None = None
         offer = offers.current(session, application.application_id)
         letter = emails.active_draft(session, application.application_id, emails.OFFER)
         if letter is None or letter.status != "SENT":  # HR changed the offer after sending it: the new one is not yet out
-            return {**out, "headline": "Offer of appointment", "tone": "green",
+            return {**out, "headline": "Offer being revised", "tone": "amber",
                     "text": "The offer of appointment is being revised. The revised offer will be sent to you by email."}
         if offer is not None:
             if offer.reply == offers.ACCEPTED:

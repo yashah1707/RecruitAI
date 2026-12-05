@@ -8,7 +8,8 @@
 <div class="apply-page">
 {{ ui.page_head("Your application", a.reference ~ (" · " ~ DESIGNATIONS.get(o.designation, "") ~ ", " ~ o.school.name if o else "")) }}
 <section class="panel">
-  <div class="card-head"><h2>{{ v.headline }}</h2>{{ ui.badge(v.headline, v.tone) }}</div>
+  {# The state is named once, in the badge: as the heading too it was read twice (testing, 2026-12-05). #}
+  <div class="card-head"><h2>Where your application stands</h2>{{ ui.badge(v.headline, v.tone) }}</div>
   <p>{{ v.text }}</p>
   {% if v.interview %}{% set i = v.interview %}
   <dl class="facts cols">

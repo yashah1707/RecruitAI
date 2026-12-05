@@ -372,7 +372,7 @@ def opening_workbook(session: Session, opening: JobOpening, state_labels: dict[s
 
 def _interview_sheet(session: Session, wb: Workbook, opening: JobOpening) -> None:
     """After short-listing: one row per short-listed candidate, with the interview, the marks, the rank and the result."""
-    from backend import emails, interviews, offers
+    from backend import interviews, offers
 
     ranks = {r['a'].application_id: r for r in interviews.merit_list(session, opening)}
     ws = wb.create_sheet('interviews')
@@ -391,7 +391,7 @@ def _interview_sheet(session: Session, wb: Workbook, opening: JobOpening) -> Non
                    ({'ATTENDING': 'will attend', 'DECLINED': 'cannot attend'}.get(i.candidate_reply) if i else None),
                    r['average'] if r else None, r['rank'] if r else None,
                    interviews.RESULTS.get(result.result) if result else None,
-                   ({'ACCEPTED': 'accepted', 'DECLINED': 'declined'}.get(offer.reply, 'made, not answered' if emails.last_sent(session, a.application_id, emails.OFFER) else 'recorded; its letter has not gone') if offer else None)])
+                   offers.in_words(session, offer)])
     for cell in ws[1]:
         cell.font, cell.fill = Font(bold=True), HEADER_FILL
     ws.freeze_panes = "C2"  # like every other sheet
