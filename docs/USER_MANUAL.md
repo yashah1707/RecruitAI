@@ -334,7 +334,11 @@ never names, addresses or resume text). Look there first when something fails.
 **How interviews work**, at the top, explains the rest in one place.
 
 - **Panel** (under **Panel and settings**). Add interviewer accounts to the opening's panel. An interviewer sees only the short-listed candidates
-  of the openings whose panel they are on, and none of the HR pages.
+  of the openings whose panel they are on, and none of the HR pages. For an expert who has no account yet, **Someone new?
+  Make an interviewer account**: their name and email address make an interviewer account (that kind only) and put them
+  on this panel. They are emailed a link to choose their own password (it works once, for 3 days; in test mode the
+  email goes to the test address). Anyone who may change the opening may do this; the university administrator sees
+  the account on **Accounts**, with who made it, and can change or close it.
 - **Arrange the interview** for each short-listed candidate: date and time, how many minutes it lasts, in person
   or online, and the place or meeting link. An interview that would overlap another of the same opening, or one a
   member of its panel sits on, is refused, saying which. An invitation is drafted below the candidate; read it, change it if needed, and approve it. **Move

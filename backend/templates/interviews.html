@@ -287,8 +287,27 @@
     <button type="submit" class="secondary sm">{{ ui.icon("plus") }} Add to the panel</button>
   </form>
   {% else %}
-  <p class="hint">Every interviewer account is on this panel already{% if not members %}, or there is none: the university administrator creates them on the Accounts page{% endif %}.</p>
+  <p class="hint">Every interviewer account is on this panel already{% if not members %}, or there is none yet{% endif %}.</p>
   {% endif %}
+  {# HR makes an interviewer account for someone new, without asking the administrator (built 2026-12-06). #}
+  {% set nv = refused.get("v", {}) if refused and refused.get("form") == "new_interviewer" else {} %}
+  <details class="lite" id="new-interviewer"{% if nv %} open{% endif %}>
+    <summary>Someone new? Make an interviewer account</summary>
+    <form method="post" action="/hr/openings/{{ o.opening_id }}/panel/new" class="stack">
+      {% if nv %}<p class="error" role="alert">Not made. {{ refused.error }}</p>{% endif %}
+      <p class="hint">For an expert who has no account yet. The account is an interviewer's only: it sees the
+        short-listed candidates of the panels it is put on, and nothing else. They are emailed a link to choose their
+        own password{% if redirect_to %} (test mode: the email goes to {{ redirect_to }}, not to them){% endif %}. The
+        university administrator sees it on Accounts and can change or close it.</p>
+      {% if not mail_configured %}<p class="error">Email is not set up on this system, so no welcome link can be sent: ask
+        the university administrator to make the account.</p>{% endif %}
+      <div class="reserve">
+        <label>Name <input name="name" maxlength="200" required autocomplete="off" value="{{ nv.get('name', '') }}"></label>
+        <label>Email address <input type="email" name="email" maxlength="254" required autocomplete="off" value="{{ nv.get('email', '') }}"></label>
+      </div>
+      <div><button type="submit" class="secondary"{% if not mail_configured %} disabled{% endif %}>{{ ui.icon("plus") }} Make the account and add to the panel</button></div>
+    </form>
+  </details>
   {% endif %}
 </section>
 

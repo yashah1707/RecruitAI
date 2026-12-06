@@ -768,6 +768,9 @@ class User(Base):
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Who made it, where that was HR rather than the university administrator (an interviewer account made from an
+    # opening's panel), as an audit-trail actor; None for the administrator's own.
+    created_by: Mapped[str | None] = mapped_column(String(80))
 
     grants: Mapped[list["UserSchoolAccess"]] = relationship(cascade="all, delete-orphan", order_by="UserSchoolAccess.id")
 

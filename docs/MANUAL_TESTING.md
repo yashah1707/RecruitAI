@@ -361,6 +361,14 @@ Rechecks of the gaps built after part M (2026-12-04):
       missed interview. A candidate whose result letter has gone → under **Done**, folded; a merit-list link to them
       opens the Candidates part and their row.
 
+Built after testing (2026-12-06):
+
+- [ ] M28. As School HR, an opening → **Interviews** → **Panel and settings** → **Someone new? Make an interviewer
+      account** → a made-up name and an address of yours → "Interviewer account made for … and added to the panel"; the
+      welcome email arrives only at your test address. Its link → choose a password → signed in, the interviewer sees
+      this opening's short-listed candidates and nothing else. The same address again → refused, what you typed kept.
+      As the university administrator, **Accounts** lists them with "Made by … from an opening's panel".
+
 ## N. Printing and downloads
 
 - [x] N1. **Print or download → Digest** → applications grouped by where they stand; not ranked.

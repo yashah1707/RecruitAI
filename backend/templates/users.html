@@ -13,7 +13,8 @@
   level granted: view only; view and edit (correct records, add resumes, read and assess); or also approve (decide at Gate 2 and
   approve emails). What an account is not granted is shown to it as not found. An interviewer account needs no grant: it sees
   only the short-listed candidates of the openings whose interview panel HR puts it on (on the opening's Interviews page),
-  and none of the HR pages.</p>
+  and none of the HR pages. HR may also make an interviewer account there, for someone new (only that kind): it is listed
+  here with who made it, and you can change or close it like any other.</p>
 {% endcall %}
 {% if made %}
 {% call ui.alert("warning" if made.get("trouble") else "success", "Account created: " ~ made.name, role="status") %}
@@ -36,6 +37,7 @@
       <td data-label="What it is granted">
         {% if u.user_type in ("UNIVERSITY_ADMIN", "HR_ADMIN") %}Every school.
         {% elif u.user_type == "INTERVIEWER" %}The interview panels HR puts it on.
+          {% if u.created_by %}<span class="hint">Made by {{ people.get(u.created_by, "HR") }} from an opening's panel, {{ (u.created_at|ddmmyyyy).split(" ")[0] }}.</span>{% endif %}
         {% elif not u.grants %}<span class="error">Nothing yet: this account sees no applications.</span>{% endif %}
         {% if u.grants %}
         <ul class="chips">

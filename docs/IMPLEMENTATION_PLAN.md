@@ -969,12 +969,20 @@ Noted during part A of the user's testing and built, at the user's word, before 
 
 ## To build later, when the user says (noted during manual testing; not started, so as not to disturb it)
 
-- [ ] **School HR may create interviewer accounts** (asked 2026-11-27, part B; "that we will do after testing").
+- [x] **School HR may create interviewer accounts** (asked 2026-11-27, part B; "that we will do after testing").
       Today only the university administrator creates any account; HR puts existing interviewer accounts on a panel.
       Allow a School HR account to create **interviewer accounts only** (an interviewer sees nothing until put on a
       panel, which HR controls anyway), so an outside expert can be added without asking the administrator. The new
       account is listed in Accounts for the administrator, who can still change or close it. School HR still may not
       create Department HR or any other kind: those can decide and approve, so the administrator stays the one gate.
+      Built 2026-12-06, at the user's word ("lets start this"): on an opening's Interviews → Panel and settings,
+      **Someone new? Make an interviewer account** (name, email) makes an interviewer account and puts it on that panel
+      (`access.create_interviewer`, route `/hr/openings/{id}/panel/new`). Whoever may change the opening may do it (School
+      HR, Department HR for its department, HR administrator), as for adding to a panel. No password: a welcome link
+      (staff mail, so in test mode only to the test address); without email set up it is refused and says to ask the
+      administrator. `users.created_by` (migration 0022) keeps who made it; Accounts shows "Made by … from an opening's
+      panel". A known address is refused (an interviewer already on the panel is said so). `/admin/` stays the
+      administrator's alone. Tests: tests/test_backend_interviewer_accounts.py.
 - [x] **Schools page: the departments list looks broken** (found in testing C1, 2026-11-27). In an opened school, the
       Departments table runs past the right edge of the school's card (the "Change" heading and the Close buttons
       stick out). Each department is shown as a full-width text box with **Rename** under it and **Close** far off to
@@ -1514,3 +1522,4 @@ Noted during part A of the user's testing and built, at the user's word, before 
 | 2026-12-05 | Gaps from testing parts N and O, at the user's word ("before moving to p, first fix gaps"): the record, digest and Excel file keep HR's decision for a candidate who withdrew, name every letter, and say whether an offer's letter went; the Excel files show text as typed (no apostrophe) and "held" for a marked interview; a letter that no longer applies is not counted as waiting; a mistyped address keeps the signed-in menu; the refusal for "What the panel sees" names that page; the candidate is not pointed to the no-reply address; each degree has its own example. Tests in `test_backend_testing_gaps_n.py`. |
 | 2026-12-05 | Rechecks M22–M27, N6, N7, O6, O7 done by Claude on the throwaway copy: all passed. Three small things noted, not built: an absent candidate's form says "Move the interview" with the missed time filled in; a changed offer whose new letter has not gone still reads "Made, not answered"; the private page names the offer twice. |
 | 2026-12-05 | The small things from the rechecks and the phone check, at the user's word ("complete this then we'll move further"): an absent candidate's form says Arrange the interview again, with no date; a changed offer whose new letter has not gone says so in the record and Excel; the private page names its state once; letters waiting are listed with commas; on a phone an opening's counts sit in two even rows and its four parts in one row. Tests added; checked in the browser on the copy. |
+| 2026-12-06 | HR may make an interviewer account from an opening's panel (asked in testing part B, held until after testing; built at the user's word "lets start this"): interviewer kind only, put on that panel, welcome link to choose a password, who made it kept (`users.created_by`, migration 0022) and shown on Accounts. Every other kind of account stays with the university administrator. |

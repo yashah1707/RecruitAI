@@ -1352,7 +1352,7 @@ def _accounts_page(request: Request, session: Session, msg: str = "", status_cod
         "schools": session.scalars(select(School).where(School.is_hiring_unit).order_by(School.name)).all(),  # closed ones too
         "USER_TYPES": access.USER_TYPES, "LEVELS": access.LEVELS, "min": access.MIN_PASSWORD,
         "new_account": new_account or {}, "made": made or {}, "mail_configured": emails.mail_is_configured(),
-        "redirect_to": settings.EMAIL_REDIRECT_TO,
+        "redirect_to": settings.EMAIL_REDIRECT_TO, "people": access.names(session),
     }, status_code=status_code)
 
 
@@ -1651,6 +1651,37 @@ def panel_add(opening_id: int, user_id: str = Form(""), user: Principal = Depend
         return _interviews_back(opening_id, "Not added. " + str(exc), failed=True)
     session.commit()
     return _interviews_back(opening_id, "Added to the panel. They now see this opening's short-listed candidates.")
+
+
+@router.post("/hr/openings/{opening_id}/panel/new")
+def panel_new_interviewer(request: Request, opening_id: int, name: str = Form(""), email: str = Form(""),
+                          user: Principal = Depends(current_user), session: Session = Depends(get_session)):
+    """HR makes an interviewer account for someone new and puts them on this panel in one step (built 2026-12-06).
+    Whoever may change this opening's panel may do it; the person chooses their own password from the welcome email."""
+    opening = _opening_or_404(session, opening_id)
+    try:
+        if not emails.mail_is_configured():
+            raise access.AccessError("Email is not set up on this system, so the welcome link cannot be sent. Ask the "
+                                     "university administrator to make the account on the Accounts page.")
+        known = session.scalar(select(User).where(User.email == email.strip().lower()))
+        if known is not None and known.user_type == "INTERVIEWER" and interviews.on_panel(session, known.user_id, opening_id):
+            raise access.AccessError(f"{known.name} has an interviewer account with this address and is on this panel already.")
+        account = access.create_interviewer(session, name=name, email=email, actor=user.actor)
+        interviews.add_to_panel(session, opening, account.user_id, user.actor)
+        token = access.welcome_link(session, account)
+        session.commit()
+    except (access.AccessError, interviews.InterviewError) as exc:
+        session.rollback()
+        return _back_to(f"/hr/openings/{opening_id}/interviews#new-interviewer", f"interviews:{opening_id}",
+                        form="new_interviewer", error=str(exc), v={"name": name, "email": email})
+    if _send_welcome(request, account, token, temporary=False):
+        how = (f"A welcome email went to {emails.staff_mail_goes_to(account.email)} with a link to choose their password "
+               "(it works once, for 3 days).")
+    else:
+        how = ("The welcome email could not be sent, so they have no way in yet: ask them to use \"Forgot your password?\" "
+               "on the sign-in page, or ask the university administrator to set a temporary password.")
+    return _interviews_back(opening_id, f"Interviewer account made for {account.name} and added to the panel. {how}",
+                            failed=False)
 
 
 @router.post("/hr/openings/{opening_id}/panel/email")

@@ -482,6 +482,23 @@ def create_account(session: Session, *, name: str, email: str, user_type: str, p
     return user
 
 
+def create_interviewer(session: Session, *, name: str, email: str, actor: str) -> User:
+    """An interviewer account made by HR from an opening's panel (asked 2026-11-27, built 2026-12-06), so an outside
+    expert can be added without asking the administrator. Interviewer only: it sees nothing but the panels it is put on,
+    which HR controls anyway; any account that can decide or approve is still made by the university administrator
+    alone. No password is set: the person chooses their own from the welcome link. Kept with who made it
+    (`created_by`), shown on Accounts, where the administrator can still change or close it."""
+    existing = session.scalar(select(User).where(User.email == email.strip().lower()))
+    if existing is not None:
+        if existing.user_type == "INTERVIEWER" and existing.is_active:
+            raise AccessError(f"{existing.name} already has an interviewer account with this address: choose them from the list.")
+        raise AccessError("There is already an account with this email address. Ask the university administrator.")
+    user = create_account(session, name=name, email=email, user_type="INTERVIEWER", password=None, grants=[])
+    user.created_by = actor
+    session.flush()
+    return user
+
+
 WELCOME_VALID_FOR = timedelta(days=3)
 
 
